@@ -1,5 +1,9 @@
 #include "CommandLine.hpp"
 
+#include "GroupStore.hpp"
+#include "SessionStore.hpp"
+
+#include <QDir>
 #include <QFileInfo>
 
 namespace zterminal {
@@ -170,8 +174,25 @@ LaunchRequest parseCommandLine(const QStringList &args)
     return r;
 }
 
+namespace {
+
+// "~/…" for a path under the home directory, else the path as is.
+QString tildePath(const QString &path)
+{
+    const QString home = QDir::homePath();
+    if (!home.isEmpty() && home != QLatin1String("/")
+        && (path == home || path.startsWith(home + QLatin1Char('/')))) {
+        return QLatin1Char('~') + path.mid(home.size());
+    }
+    return path;
+}
+
+} // namespace
+
 QString usageText()
 {
+    // The real directories: ~/.config/zterminal/… on Linux,
+    // ~/Library/Preferences/zterminal/… on macOS, or under $XDG_CONFIG_HOME.
     return QStringLiteral(
         "Usage: zterminal [SESSION | ssh [user@]host [ssh-args...] | serial DEVICE [BAUD] | -e command [args...]]\n"
         "       zterminal --group GROUP\n"
@@ -190,9 +211,10 @@ QString usageText()
         "  -v, --version            print the version and exit\n"
         "  -h, --help               print this help and exit\n"
         "\n"
-        "Saved sessions live in ~/.config/zterminal/sessions/ (one .ini per session),\n"
-        "saved groups in ~/.config/zterminal/groups/.\n"
-        "Use `zt` to start zterminal detached from the calling shell.\n");
+        "Saved sessions live in %1/ (one .ini per session),\n"
+        "saved groups in %2/.\n"
+        "Use `zt` to start zterminal detached from the calling shell.\n")
+        .arg(tildePath(SessionStore::defaultDirectory()), tildePath(GroupStore::defaultDirectory()));
 }
 
 } // namespace zterminal

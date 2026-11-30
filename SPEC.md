@@ -759,12 +759,11 @@ Still open:
    minimum on macOS?
 3. **Generator.** All docs and CI use Ninja, but nothing enforces it; other
    generators are untested.
-4. **`--help` text on macOS.** `usageText()` in `core/CommandLine.cpp` (a
-   user-visible string, checked by `tst_groups`) says sessions and groups live
-   in `~/.config/zterminal/…`. That is correct on Linux and wrong on macOS
-   (`~/Library/Preferences/zterminal/…`, §10). The fix is a code change and
-   needs its own PR. `packaging/zt` says the same, but `zt` is installed on
-   Linux only.
+4. ~~**`--help` text on macOS.**~~ Resolved in 1.7.7: `usageText()` prints
+   `SessionStore::defaultDirectory()` and `GroupStore::defaultDirectory()`,
+   so it is right on both platforms and under `$XDG_CONFIG_HOME`.
+   `packaging/zt` still says `~/.config/zterminal/…`, which is correct
+   because `zt` is installed on Linux only.
 5. **Theme sharing with zmail on macOS.** zterminal reads zmail's themes from
    `<config>/zmail/themes`, which on macOS is
    `~/Library/Preferences/zmail/themes`. Whether zmail on macOS writes its
