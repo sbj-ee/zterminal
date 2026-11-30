@@ -8,6 +8,14 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.7.7 — 2026-11-29
+
+### Fixed
+- `zterminal --help` names the directories saved sessions and groups are really in, taken from the stores themselves: `~/Library/Preferences/zterminal/sessions/` and `…/groups/` on macOS (it said `~/.config/zterminal/…` there), `~/.config/zterminal/…` on Linux, or under `$XDG_CONFIG_HOME` when that is set. Closes `SPEC.md` §14 open question 4. New test `tst_groups::usageNamesRealStoreDirectories`.
+
+### Documentation
+- README "Current release" names 1.7.6, the newest published release (it still said 1.7.4, which `scripts/check-version.sh` rejects once the `v1.7.6` tag is fetched); 1.7.5 was never tagged and shipped in 1.7.6.
+
 ## 1.7.6 — 2026-11-19
 
 ### CI

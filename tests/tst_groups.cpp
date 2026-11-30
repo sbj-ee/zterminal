@@ -297,6 +297,30 @@ private slots:
         QVERIFY(u.contains(QStringLiteral("--list-groups")));
         QVERIFY(u.contains(QStringLiteral("--check-group")));
     }
+
+    // --help names the directories the stores really use (on macOS that is
+    // ~/Library/Preferences/zterminal/..., not ~/.config/zterminal/...).
+    void usageNamesRealStoreDirectories()
+    {
+        QTemporaryDir cfg;
+        QVERIFY(cfg.isValid());
+        const QByteArray old = qgetenv("XDG_CONFIG_HOME");
+        const bool hadOld = qEnvironmentVariableIsSet("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(cfg.path()));
+        const QString u = usageText();
+        if (hadOld) {
+            qputenv("XDG_CONFIG_HOME", old);
+        } else {
+            qunsetenv("XDG_CONFIG_HOME");
+        }
+        auto shown = [](QString p) {
+            const QString home = QDir::homePath();
+            return p.startsWith(home + QLatin1Char('/')) ? QLatin1Char('~') + p.mid(home.size()) : p;
+        };
+        QVERIFY2(u.contains(shown(cfg.path() + QStringLiteral("/zterminal/sessions/"))), qPrintable(u));
+        QVERIFY2(u.contains(shown(cfg.path() + QStringLiteral("/zterminal/groups/"))), qPrintable(u));
+        QVERIFY(!u.contains(QStringLiteral("~/.config/zterminal")));
+    }
 };
 
 QTEST_GUILESS_MAIN(TstGroups)
