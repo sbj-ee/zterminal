@@ -8,6 +8,11 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.7.8 — 2026-12-02
+
+### Documentation
+- README "Current release" names 1.7.7, the newest published release (it still said 1.7.6).
+
 ## 1.7.7 — 2026-11-29
 
 ### Fixed
