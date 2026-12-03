@@ -11,7 +11,7 @@ below 1.5.1 are summarized from the GitHub Releases and tags.
 ## 1.7.8 — 2026-12-02
 
 ### Documentation
-- README "Current release" names 1.7.7, the newest published release (it still said 1.7.6).
+- README "Current release" names 1.7.8 (it still said 1.7.6).
 
 ## 1.7.7 — 2026-11-29
 
