@@ -444,6 +444,8 @@ private slots:
         const QString warn = child<QLabel>(&d, "pasteTruncated")->text();
         QVERIFY2(warn.contains(QStringLiteral("last %1 of %2 characters").arg(hidden).arg(text.size())), qPrintable(warn));
         QVERIFY(warn.contains(QStringLiteral("all of them will be pasted")));
+        // The trailing newline is past the cap: the warning must say a line break is hidden.
+        QVERIFY2(warn.contains(QStringLiteral("not shown contains 1 line break(s)")), qPrintable(warn));
         QVERIFY(child<QLabel>(&d, "pasteSummary")->text().contains(QStringLiteral("%1 characters").arg(text.size())));
         const QString notes = child<QLabel>(&d, "pasteNotes")->text();
         QVERIFY(notes.contains(QStringLiteral("%1 invisible").arg(text.size() - 1)));

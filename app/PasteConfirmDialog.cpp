@@ -29,7 +29,7 @@ QString seconds(qint64 ms)
     return s < 120 ? QStringLiteral("about %1 s").arg(s) : QStringLiteral("about %1 min").arg((s + 30) / 60);
 }
 
-// Set the stand-ins apart: tinted with the selection colour and bold, so
+// Set the stand-ins apart: tinted with the selection color and bold, so
 // "\u202e" typed out in the text reads differently from one standing in for
 // an invisible character. A highlighter formats each row as it's laid out,
 // so, like the layout, it only costs for the rows in sight.
@@ -62,6 +62,26 @@ private:
     QList<PasteInfo::Mark> m_marks;
     QTextCharFormat m_fmt;
 };
+
+// The line ends (CRLF counted once) in the part past the display cap: a
+// command there would run without having been seen, so say so.
+QString hiddenLineBreaksNote(const QString &text, qsizetype shownChars)
+{
+    const auto ucs4 = text.toUcs4();
+    qsizetype breaks = 0;
+    for (qsizetype i = shownChars; i < ucs4.size(); ++i) {
+        if (ucs4.at(i) == U'\n' || ucs4.at(i) == U'\r') {
+            ++breaks;
+            if (ucs4.at(i) == U'\r' && i + 1 < ucs4.size() && ucs4.at(i + 1) == U'\n') {
+                ++i;
+            }
+        }
+    }
+    return breaks == 0 ? QString()
+                       : QStringLiteral(" The part not shown contains %1 line break(s): commands in it would run "
+                                        "unseen. Cancel unless you trust the source.")
+                             .arg(breaks);
+}
 
 } // namespace
 
@@ -136,7 +156,8 @@ PasteConfirmDialog::PasteConfirmDialog(const QString &text, const Context &ctx, 
         auto *t = new QLabel(QStringLiteral("Too long to show in full: the last %1 of %2 characters are not "
                                             "shown below, but all of them will be pasted.")
                                  .arg(hiddenChars)
-                                 .arg(info.chars));
+                                 .arg(info.chars)
+                             + hiddenLineBreaksNote(text, shown.chars));
         t->setObjectName(QStringLiteral("pasteTruncated"));
         t->setWordWrap(true);
         QFont f = t->font();

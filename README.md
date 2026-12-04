@@ -405,9 +405,10 @@ sending, invisible ones and tabs are sent as they are (and, without bracketed
 paste, a shell may take a tab as a completion request). A line longer than 1,024
 characters continues on the next row after a highlighted ↪, which is not a line
 break; this keeps the dialog quick, since a text view is slow to lay out a long
-row. A paste over about a million characters as shown is shown up to there, with
-a bold warning saying how many characters are left out and that all of them will
-still be pasted; the counts cover the whole text. **Cancel** is the default
+row. A paste longer than about a million characters (as displayed) is shown up to
+there, with a bold warning saying how many characters are left out, that all of
+them will still be pasted, and how many line breaks the part not shown contains;
+the counts cover the whole text. **Cancel** is the default
 button and has the focus, Escape cancels, and Enter never pastes; **Paste**
 (Alt+P on Linux) needs a click, or Space or Enter while it has the focus. Single-line
 pastes go straight through. The setting **Confirm before pasting multiple
