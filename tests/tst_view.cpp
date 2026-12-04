@@ -20,6 +20,10 @@
 #include <QTest>
 #include <QWheelEvent>
 
+#include <functional>
+#include <utility>
+#include <vector>
+
 // Settings go to $XDG_CONFIG_HOME (set per test by CMake), never the real ~/.config.
 
 using namespace zterminal;
@@ -168,6 +172,56 @@ private slots:
         f.out.clear();
         f.click(f.at(2, 0), Qt::MiddleButton);
         QVERIFY(f.out.isEmpty());
+    }
+
+    void pasteGuardGatesEveryRoute()
+    {
+        Fixture f;
+        QStringList asked;
+        bool allow = false;
+        f.view.setPasteGuard([&](const QString &t) {
+            asked << t;
+            return allow;
+        });
+        const QString text = QStringLiteral("a\tb\r\nc\n");
+        f.term.feed("alpha");
+        f.drag(f.at(0, 0), f.at(0, 5)); // PRIMARY (or the internal fallback) = "alpha"
+        QApplication::clipboard()->setText(text, QClipboard::Clipboard); // after: select also copies
+
+        MouseSettings m; // default: middle-click pastes PRIMARY
+        f.view.setMouseSettings(m);
+        const auto routes = std::vector<std::pair<QString, std::function<void()>>>{
+            {QStringLiteral("pasteClipboard"), [&]() { f.view.pasteClipboard(); }},
+            {QStringLiteral("pastePrimary"), [&]() { f.view.pastePrimary(); }},
+            {QStringLiteral("right-click"), [&]() { f.click(f.at(2, 0), Qt::RightButton); }},
+            {QStringLiteral("middle-click PRIMARY"), [&]() { f.click(f.at(2, 0), Qt::MiddleButton); }},
+            {QStringLiteral("middle-click CLIPBOARD"),
+             [&]() {
+                 MouseSettings c;
+                 c.middleClick = MiddleClickAction::PasteClipboard;
+                 f.view.setMouseSettings(c);
+                 f.click(f.at(2, 0), Qt::MiddleButton);
+                 f.view.setMouseSettings(m);
+             }},
+        };
+        // Refused: the guard hears the exact text and nothing is sent.
+        for (const auto &[name, run] : routes) {
+            asked.clear();
+            f.out.clear();
+            run();
+            QCOMPARE(asked.size(), 1);
+            QVERIFY2(!asked.first().isEmpty(), qPrintable(name));
+            QVERIFY2(f.out.isEmpty(), qPrintable(name));
+        }
+        // Allowed: the original text goes through the normal paste path.
+        allow = true;
+        f.out.clear();
+        f.view.pasteClipboard();
+        QCOMPARE(asked.last(), text);
+        QCOMPARE(f.out, Terminal::preparePasteBytes(text));
+        // Nothing here accepts a drop, so there is no drag-and-drop route to gate.
+        QVERIFY(!f.view.acceptDrops());
+        QVERIFY(!f.view.viewport()->acceptDrops());
     }
 
     void pasteUsesBracketedPasteWhenEnabled()

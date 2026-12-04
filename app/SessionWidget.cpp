@@ -760,9 +760,8 @@ bool SessionWidget::confirmPaste(const QString &text)
     if (!m_settings.confirmMultilinePaste || m_skipPasteConfirm) {
         return true;
     }
-    const PasteInfo info = PasteInfo::analyze(text);
-    if (!info.needsConfirm()) {
-        return true;
+    if (!PasteInfo::hasLineBreak(text)) {
+        return true; // one line, nothing to run: straight through
     }
     PasteConfirmDialog::Context ctx;
     ctx.bracketedPaste = m_term->bracketedPasteEnabled();
@@ -773,7 +772,7 @@ bool SessionWidget::confirmPaste(const QString &text)
         ctx.pacedMs = PasteInfo::pacedMilliseconds(Terminal::preparePasteBytes(text), ctx.charDelayMs,
                                                    ctx.lineDelayMs);
     }
-    PasteConfirmDialog dlg(info, ctx, this);
+    PasteConfirmDialog dlg(text, ctx, this);
     const bool ok = dlg.exec() == QDialog::Accepted;
     if (ok && dlg.dontAskAgain()) {
         m_skipPasteConfirm = true;
