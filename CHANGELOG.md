@@ -8,14 +8,30 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.8.1 — 2026-12-04
+
+### Changed
+- Pastes are limited to 65,536 characters (`PasteInfo::kMaxPasteChars`, counted in Unicode code points, so an emoji counts once). A longer paste is refused on every path (Edit → Paste, Paste Primary, the context menu, right-click, middle-click), single-line pastes included and whether or not the multi-line confirmation is on: nothing is sent, not even bracketed-paste markers, and a **Paste too large** warning gives the paste's size and the limit. The check comes before the multi-line confirmation. No new setting.
+- The confirmation dialog therefore always shows the whole paste: the 1.8.0 display cap (about a million characters, with a "not shown" warning) is gone, as nothing is ever hidden now. Long rows still fold after 1,024 characters and stand-ins stay highlighted.
+
+### Fixed
+- The invisible-characters note in the dialog says they show as `\uNNNN` or, above U+FFFF (such as tag characters), `\UNNNNNNNN`; it named only `\uNNNN`.
+
+### Documentation
+- README "Copy and paste" describes the limit. American spelling ("color") in the 1.8.0 entry and a code comment.
+
+### Tests
+- `tst_safepaste`: exactly 65,536 characters over many lines is confirmed, shown in full and sent; a 65,536-character single row is folded, not cut; the limit counts code points (65,536 emoji pass, one more is refused); 65,537 characters, on one line or several, is refused on every path with the warning and nothing sent, with bracketed paste on and with the confirmation on or off. The tests for the old display cap are removed.
+- `tst_view`: an over-limit paste emits `pasteRefused` before the paste guard is asked and sends nothing.
+
 ## 1.8.0 — 2026-12-04
 
 ### Changed
 - The multi-line paste confirmation (**Paste N lines?**) now shows the whole text that will be pasted in its scrollable, read-only monospace view instead of the first 12 lines with long lines cut at 200 characters, so nothing can sit out of sight. The summary also gives the character count. Tab shows as ␉ and carriage return as ␍ (CRLF and lone CR each end a displayed line), the other control characters keep their Control Pictures symbols, C1 controls show as `\xNN` (they used to show as `<NN>`), and zero-width, bidirectional-override, line/paragraph separator and BOM characters, which paste as they are and were invisible, show as `\uNNNN` with a note. Display only: the text pasted is still the original, through the same bracketed-paste handling and control-character filter as before.
 - The dialog puts the focus on **Cancel** when it opens (it used to land on the text view), so Escape and Enter cancel and only a click on **Paste**, Alt+P, or Space/Enter with the focus on Paste pastes.
 - The dialog also makes visible the Unicode tag characters (U+E0000–E007F), which can spell a whole hidden ASCII message after an innocent-looking line ("ASCII smuggling"), plus variation selectors, Hangul and other fillers, the Mongolian vowel separator, the combining grapheme joiner and the interlinear annotation characters. Characters beyond the BMP show as `\UNNNNNNNN`.
-- A very long paste no longer freezes the window while the dialog opens. A text view lays out a row at about 1 ms per thousand characters (and much slower when it mixes fonts, as letters and control symbols do), though only the rows in sight, so a few megabytes with no line breaks took from seconds to over a minute. Shown rows longer than 1,024 characters now continue on the next row after a highlighted ↪ (not a line break; nothing is hidden), and the view shows up to about a million characters, never cutting an escape, CRLF or surrogate pair in half; past that a bold warning says how many characters are left out and that all of them will still be pasted. The counts and notes cover the whole text. Both worst cases measured (2M zero-width characters, and 1M letters alternating with control symbols, each on one line) open in under 0.2 s.
-- Symbols and escape codes standing in for characters are highlighted (selection colour, bold), so a real ESC or zero-width space reads differently from the same `␛` or `\u200b` typed out in the text.
+- A very long paste no longer freezes the window while the dialog opens. A text view lays out a row at about 1 ms per thousand characters (and much slower when it mixes fonts, as letters and control symbols do), though only the rows in sight, so a few megabytes with no line breaks took from seconds to over a minute. Shown rows longer than 1,024 characters now continue on the next row after a highlighted ↪ (not a line break; nothing is hidden), and the view shows up to about a million characters, never cutting an escape, CRLF or surrogate pair in half; past that a bold warning says how many characters are left out, that all of them will still be pasted, and how many line breaks (commands that would run unseen) the part not shown contains. The counts and notes cover the whole text. Both worst cases measured (2M zero-width characters, and 1M letters alternating with control symbols, each on one line) open in under 0.2 s.
+- Symbols and escape codes standing in for characters are highlighted (selection color, bold), so a real ESC or zero-width space reads differently from the same `␛` or `\u200b` typed out in the text.
 - Internal: `PasteInfo` no longer builds the old cut-down preview, which nothing used (`preview`, `previewLines` and the `analyze()` limits are gone), and `visualizeForView()` returns the shown text, the count shown, the stand-in spans and the folds together.
 - Clearer notes: control characters are "removed before sending" (the note no longer says "except tab", which read as if tabs were among them); when the paste has tabs, a note says they are sent as tabs and, without bracketed paste, that a shell may take each as a completion request; invisible characters are "sent as they are".
 - Preferences label for the setting is **Confirm before pasting multiple lines** (it said "Ask before pasting text with more than one line"); the key (`clipboard/confirmMultilinePaste`) and the default (on) are unchanged.

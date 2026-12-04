@@ -29,7 +29,7 @@ QString seconds(qint64 ms)
     return s < 120 ? QStringLiteral("about %1 s").arg(s) : QStringLiteral("about %1 min").arg((s + 30) / 60);
 }
 
-// Set the stand-ins apart: tinted with the selection colour and bold, so
+// Set the stand-ins apart: tinted with the selection color and bold, so
 // "\u202e" typed out in the text reads differently from one standing in for
 // an invisible character. A highlighter formats each row as it's laid out,
 // so, like the layout, it only costs for the rows in sight.
@@ -69,10 +69,8 @@ PasteConfirmDialog::PasteConfirmDialog(const QString &text, const Context &ctx, 
     : QDialog(parent)
 {
     const PasteInfo info = PasteInfo::analyze(text);
-    // Shown in full up to kMaxShown, rows folded at kMaxLine (see the header).
-    // The counts and notes above the view still cover all of it.
-    PasteInfo::Shown shown = PasteInfo::visualizeForView(text, kMaxShown, kMaxLine);
-    const qsizetype hiddenChars = info.chars - shown.chars;
+    // Shown in full (pastes are at most kMaxPasteChars), rows folded at kMaxLine.
+    PasteInfo::Shown shown = PasteInfo::visualizeForView(text, -1, kMaxLine);
     setObjectName(QStringLiteral("pasteConfirmDialog"));
     setWindowTitle(QStringLiteral("Confirm paste"));
     auto *layout = new QVBoxLayout(this);
@@ -116,7 +114,7 @@ PasteConfirmDialog::PasteConfirmDialog(const QString &text, const Context &ctx, 
     }
     if (info.invisibleChars > 0) {
         notes << QStringLiteral("Contains %1 invisible formatting character(s) (zero-width, direction or "
-                                "separator, filler, variation selector or tag), highlighted below as \\uNNNN. "
+                                "separator, filler, variation selector or tag), highlighted below as \\uNNNN (or \\UNNNNNNNN above U+FFFF). "
                                 "They are sent as they are.")
                      .arg(info.invisibleChars);
     }
@@ -132,31 +130,14 @@ PasteConfirmDialog::PasteConfirmDialog(const QString &text, const Context &ctx, 
         n->setWordWrap(true);
         layout->addWidget(n);
     }
-    if (hiddenChars > 0) {
-        auto *t = new QLabel(QStringLiteral("Too long to show in full: the last %1 of %2 characters are not "
-                                            "shown below, but all of them will be pasted.")
-                                 .arg(hiddenChars)
-                                 .arg(info.chars));
-        t->setObjectName(QStringLiteral("pasteTruncated"));
-        t->setWordWrap(true);
-        QFont f = t->font();
-        f.setBold(true);
-        t->setFont(f);
-        layout->addWidget(t);
-    }
 
     auto *preview = new QPlainTextEdit;
     preview->setObjectName(QStringLiteral("pastePreview"));
     preview->setReadOnly(true);
     preview->setLineWrapMode(QPlainTextEdit::NoWrap);
     preview->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    // All of it up to kMaxShown, not a cut-down preview; past that, the note
-    // above and the marker line here say how much was left out.
-    preview->setPlainText(hiddenChars > 0
-                              ? shown.text + QStringLiteral("\n%1 %2 more character(s) not shown")
-                                                 .arg(QChar(0x2026))
-                                                 .arg(hiddenChars)
-                              : shown.text);
+    // All of it, nothing left out.
+    preview->setPlainText(shown.text);
     if (!shown.marks.isEmpty()) {
         QColor tint = palette().color(QPalette::Highlight);
         tint.setAlpha(90);

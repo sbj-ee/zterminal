@@ -23,6 +23,7 @@
 #include <QFontDatabase>
 #include <QClipboard>
 #include <QLabel>
+#include <QMessageBox>
 #include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -381,6 +382,7 @@ private slots:
         QVERIFY(notes.contains(QStringLiteral("Tabs are highlighted below as ") + QChar(0x2409)
                                + QStringLiteral(" and sent as tabs: a shell may take")));
         QVERIFY(notes.contains(QStringLiteral("1 invisible formatting character(s)")));
+        QVERIFY(notes.contains(QStringLiteral("\\uNNNN (or \\UNNNNNNNN above U+FFFF)")));
         QVERIFY(notes.contains(QStringLiteral("They are sent as they are.")));
         // With bracketed paste the shell gets the tabs as text: no completion warning.
         ctx.bracketedPaste = true;
@@ -399,7 +401,7 @@ private slots:
         // alternating with letters, so no spans merge and every character
         // switches font. Folding keeps each row short.
         QString text;
-        for (int i = 0; i < 600000; ++i) {
+        for (int i = 0; i < 32767; ++i) { // 65,535 characters with the newline: just under the limit
             text += QLatin1Char('a');
             text += QChar(0x01);
         }
@@ -409,61 +411,129 @@ private slots:
         PasteConfirmDialog d(text, {});
         d.show();
         QCoreApplication::processEvents();
-        qInfo("dialog with ~1M alternating stand-ins on one line: %lld ms", t.elapsed());
-        QVERIFY(child<QLabel>(&d, "pasteTruncated"));
+        qInfo("dialog with 64K alternating stand-ins on one line: %lld ms", t.elapsed());
+        QVERIFY(t.elapsed() < 5000);
+        QCOMPARE(child<QPlainTextEdit>(&d, "pastePreview")->toPlainText(),
+                 PasteInfo::visualizeForView(text, -1, PasteConfirmDialog::kMaxLine).text);
     }
 
-    void longPasteIsCappedNotFrozen()
+    void pasteAtTheLimitIsShownInFull()
     {
-        // One 2-million-character line of zero-width spaces: shown in full it
-        // would be 12 million characters on one row, which froze the dialog
-        // for well over a minute. Capped and folded, it opens at once and says
-        // what's left out; the summary still counts all of it.
-        const QString text = QString(2'000'000, QChar(0x200b)) + QLatin1Char('\n');
-        PasteConfirmDialog::Context ctx;
-        QElapsedTimer t;
-        t.start();
-        PasteConfirmDialog d(text, ctx);
-        d.show();
-        QCoreApplication::processEvents();
-        qInfo("2M zero-width characters on one line: %lld ms", t.elapsed());
-        const QString shown = child<QPlainTextEdit>(&d, "pastePreview")->toPlainText();
-        QVERIFY(shown.size() < PasteConfirmDialog::kMaxShown + 100);
-        QVERIFY(shown.startsWith(QStringLiteral("\\u200b\\u200b")));
-        const PasteInfo::Shown expect =
-            PasteInfo::visualizeForView(text, PasteConfirmDialog::kMaxShown, PasteConfirmDialog::kMaxLine);
-        QVERIFY(expect.chars > PasteConfirmDialog::kMaxShown / 7);
-        QVERIFY(expect.folds > 0);
-        // No shown row is much longer than kMaxLine (an escape may run over).
-        for (const QString &row : shown.split(QLatin1Char('\n'))) {
-            QVERIFY(row.size() <= PasteConfirmDialog::kMaxLine + 10);
+        // Exactly kMaxPasteChars, many lines: confirmed, shown whole, sent.
+        QString text;
+        while (text.size() < PasteInfo::kMaxPasteChars - 80) {
+            text += QString(79, QLatin1Char('x')) + QLatin1Char('\n');
         }
-        const qsizetype hidden = text.size() - expect.chars;
-        QVERIFY2(shown.endsWith(QChar(0x2026) + QStringLiteral(" %1 more character(s) not shown").arg(hidden)),
-                 qPrintable(shown.right(80)));
-        const QString warn = child<QLabel>(&d, "pasteTruncated")->text();
-        QVERIFY2(warn.contains(QStringLiteral("last %1 of %2 characters").arg(hidden).arg(text.size())), qPrintable(warn));
-        QVERIFY(warn.contains(QStringLiteral("all of them will be pasted")));
-        QVERIFY(child<QLabel>(&d, "pasteSummary")->text().contains(QStringLiteral("%1 characters").arg(text.size())));
-        const QString notes = child<QLabel>(&d, "pasteNotes")->text();
-        QVERIFY(notes.contains(QStringLiteral("%1 invisible").arg(text.size() - 1)));
-        QVERIFY2(notes.contains(QStringLiteral("Lines longer than %1 characters continue on the next row after a highlighted ")
-                                    .arg(PasteConfirmDialog::kMaxLine)
-                                + QChar(0x21aa)),
-                 qPrintable(notes));
+        text += QString(PasteInfo::kMaxPasteChars - text.size() - 1, QLatin1Char('y')) + QLatin1Char('\n');
+        QCOMPARE(text.size(), PasteInfo::kMaxPasteChars);
+        QVERIFY(!PasteInfo::exceedsLimit(text));
+        MainWindow w(idle(), {});
+        w.show();
+        QSignalSpy out(w.terminal(), &Terminal::output);
+        QApplication::clipboard()->setText(text);
+        Seen seen;
+        withPasteDialog(&seen, [](QDialog *d) { child<QPushButton>(d, "pasteButton")->click(); });
+        w.action(QStringLiteral("paste"))->trigger();
+        QVERIFY(seen.shown);
+        QCOMPARE(seen.preview, text);
+        QVERIFY(!seen.notes.contains(QStringLiteral("continue on the next row")));
+        QCOMPARE(sentBy(out), Terminal::preparePasteBytes(text));
 
-        // Right at the limit, in short lines: everything shown, no warning, no folds.
-        QString fits;
-        while (fits.size() < PasteConfirmDialog::kMaxShown - 80) {
-            fits += QString(79, QLatin1Char('x')) + QLatin1Char('\n');
+        // A long single row at the limit is folded, not cut.
+        const QString row = QString(PasteInfo::kMaxPasteChars - 1, QChar(0x200b)) + QLatin1Char('\n');
+        PasteConfirmDialog d(row, {});
+        const QString shown = child<QPlainTextEdit>(&d, "pastePreview")->toPlainText();
+        QCOMPARE(shown, PasteInfo::visualizeForView(row, -1, PasteConfirmDialog::kMaxLine).text);
+        QCOMPARE(shown.count(QStringLiteral("\\u200b")), PasteInfo::kMaxPasteChars - 1);
+        for (const QString &r : shown.split(QLatin1Char('\n'))) {
+            QVERIFY(r.size() <= PasteConfirmDialog::kMaxLine + 10);
         }
-        fits += QString(PasteConfirmDialog::kMaxShown - fits.size() - 1, QLatin1Char('y')) + QLatin1Char('\n');
-        QCOMPARE(fits.size(), PasteConfirmDialog::kMaxShown);
-        PasteConfirmDialog e(fits, ctx);
-        QCOMPARE(child<QPlainTextEdit>(&e, "pastePreview")->toPlainText(), fits);
-        QVERIFY(!e.findChild<QLabel *>(QStringLiteral("pasteTruncated")));
-        QVERIFY(!child<QLabel>(&e, "pasteNotes")->text().contains(QStringLiteral("continue on the next row")));
     }
+
+    void limitCountsCodePoints()
+    {
+        // 65,536 emoji are 131,072 UTF-16 units but 65,536 characters: allowed.
+        QString emoji;
+        for (int i = 0; i < PasteInfo::kMaxPasteChars; ++i) {
+            emoji += QStringLiteral("\U0001F600");
+        }
+        QCOMPARE(PasteInfo::codePoints(emoji), PasteInfo::kMaxPasteChars);
+        QVERIFY(!PasteInfo::exceedsLimit(emoji));
+        QVERIFY(PasteInfo::exceedsLimit(emoji + QLatin1Char('x')));
+    }
+
+    void overTheLimitIsRefusedOnEveryPath()
+    {
+        MainWindow w(idle(), {});
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.terminal()->feed("\x1b[?2004h"); // bracketed paste on: not even the markers may go out
+        QSignalSpy out(w.terminal(), &Terminal::output);
+        auto mouseClick = [&](Qt::MouseButton b) {
+            const QPoint p(5, 5);
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent e(type, QPointF(p), QPointF(w.view()->viewport()->mapToGlobal(p)), b,
+                              type == QEvent::MouseButtonPress ? b : Qt::NoButton, {});
+                QApplication::sendEvent(w.view()->viewport(), &e);
+            }
+        };
+        MouseSettings m;
+        m.middleClick = MiddleClickAction::PasteClipboard;
+        w.view()->setMouseSettings(m);
+        const QString oneLine(PasteInfo::kMaxPasteChars + 1, QLatin1Char('a')); // 65,537, no line break
+        const QString lines = QString(PasteInfo::kMaxPasteChars, QLatin1Char('b')) + QLatin1Char('\n');
+        const std::vector<std::pair<const char *, std::function<void()>>> paths = {
+            {"Edit > Paste", [&]() { w.action(QStringLiteral("paste"))->trigger(); }},
+            {"right-click", [&]() { mouseClick(Qt::RightButton); }},
+            {"middle-click", [&]() { mouseClick(Qt::MiddleButton); }},
+            {"Edit > Paste Primary (CLIPBOARD as PRIMARY here)", [&]() {
+                 if (QApplication::clipboard()->supportsSelection()) {
+                     QApplication::clipboard()->setText(QApplication::clipboard()->text(), QClipboard::Selection);
+                     w.action(QStringLiteral("pastePrimary"))->trigger();
+                 } else {
+                     w.view()->pasteClipboard();
+                 }
+             }},
+        };
+        // Also with the confirmation turned off: the limit doesn't depend on it.
+        for (bool confirm : {true, false}) {
+            AppSettings s;
+            s.confirmMultilinePaste = confirm;
+            s.mouse.middleClick = MiddleClickAction::PasteClipboard; // setSettings sets the view's mouse too
+            w.setSettings(s);
+            for (const QString &text : {oneLine, lines}) {
+                QApplication::clipboard()->setText(text);
+                for (const auto &[name, run] : paths) {
+                    QString msg;
+                    bool confirmShown = false;
+                    auto *timer = new QTimer;
+                    timer->setInterval(20);
+                    QObject::connect(timer, &QTimer::timeout, [&, timer]() {
+                        QWidget *mw = QApplication::activeModalWidget();
+                        if (!mw) {
+                            return;
+                        }
+                        if (mw->objectName() == QLatin1String("pasteConfirmDialog")) {
+                            confirmShown = true;
+                        } else if (auto *box = qobject_cast<QMessageBox *>(mw)) {
+                            msg = box->objectName() + QLatin1Char('|') + box->text();
+                        }
+                        QMetaObject::invokeMethod(mw, "reject");
+                        timer->stop();
+                        timer->deleteLater();
+                    });
+                    timer->start();
+                    run();
+                    QVERIFY2(!confirmShown, name); // refused before the confirmation
+                    QVERIFY2(msg.startsWith(QStringLiteral("pasteTooLarge|")), name);
+                    QVERIFY2(msg.contains(QStringLiteral("%1 characters").arg(text.size())), qPrintable(msg));
+                    QVERIFY2(msg.contains(QStringLiteral("limit is %1").arg(PasteInfo::kMaxPasteChars)), qPrintable(msg));
+                    QVERIFY2(sentBy(out).isEmpty(), name);
+                }
+            }
+        }
+    }
+
     void cancelIsTheDefaultAndEnterEscapeCancel()
     {
         MainWindow w(idle(), {});

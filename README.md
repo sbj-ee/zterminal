@@ -6,10 +6,10 @@ A PuTTY-like terminal emulator for **Linux (amd64)** and **macOS Apple Silicon**
 built with C++20, Qt 6 Widgets, and
 [libvterm](https://www.leonerd.org.uk/code/libvterm/).
 
-**1.8.0** — local shell, SSH, and serial sessions with tabs, an encrypted password
+**1.8.1** — local shell, SSH, and serial sessions with tabs, an encrypted password
 vault, session logging, safe paste, Find, keepalive/reconnect, signed in-app
 updates, and brand colour themes with a theme editor. The version is shown in
-the window title (`zterminal 1.8.0 — <session>`), in Help → About and by
+the window title (`zterminal 1.8.1 — <session>`), in Help → About and by
 `zterminal --version`. Release history: [CHANGELOG.md](CHANGELOG.md). Design
 notes: [docs/PLAN.md](docs/PLAN.md). Build and release specification:
 [SPEC.md](SPEC.md).
@@ -405,9 +405,11 @@ sending, invisible ones and tabs are sent as they are (and, without bracketed
 paste, a shell may take a tab as a completion request). A line longer than 1,024
 characters continues on the next row after a highlighted ↪, which is not a line
 break; this keeps the dialog quick, since a text view is slow to lay out a long
-row. A paste over about a million characters as shown is shown up to there, with
-a bold warning saying how many characters are left out and that all of them will
-still be pasted; the counts cover the whole text. **Cancel** is the default
+row. A paste is limited to 65,536 characters (Unicode code points, so an
+emoji counts as one): anything longer is refused on every path, a single line
+too, and nothing is sent (not even bracketed-paste markers); a warning gives the
+paste's size and the limit. Anything up to the limit is shown in full, never
+cut. **Cancel** is the default
 button and has the focus, Escape cancels, and Enter never pastes; **Paste**
 (Alt+P on Linux) needs a click, or Space or Enter while it has the focus. Single-line
 pastes go straight through. The setting **Confirm before pasting multiple
@@ -427,7 +429,7 @@ or tab title.
 
 ## Status and known gaps
 
-Current release: **1.8.0** (tag `v1.8.0`). 1.7.5 (documentation only) was never tagged; its changes shipped in 1.7.6. 1.6.6–1.7.1 were never released
+Current release: **1.8.1** (tag `v1.8.1`). 1.7.5 (documentation only) was never tagged; its changes shipped in 1.7.6. 1.6.6–1.7.1 were never released
 separately (`v1.7.1` was tagged but its release build failed) and shipped in
 1.7.2. 1.6.3 and 1.6.4 were never tagged separately and shipped in 1.6.5. 1.5.1 (documentation only) was never tagged; its
 changes shipped in 1.6.0. What zterminal deliberately does not do (yet), from the

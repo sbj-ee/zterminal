@@ -2,6 +2,7 @@
 // Ctrl+right-click menu, configurable middle-click, Shift bypasses mouse
 // reporting, key encoding, shortcut policy, menu bar and versioned title.
 #include "MainWindow.hpp"
+#include "PasteGuard.hpp"
 #include "Pty.hpp"
 #include "Terminal.hpp"
 #include "TerminalView.hpp"
@@ -219,6 +220,17 @@ private slots:
         f.view.pasteClipboard();
         QCOMPARE(asked.last(), text);
         QCOMPARE(f.out, Terminal::preparePasteBytes(text));
+        // Over the limit: refused before the guard is even asked, one line too.
+        QSignalSpy refused(&f.view, &TerminalView::pasteRefused);
+        asked.clear();
+        f.out.clear();
+        QApplication::clipboard()->setText(QString(PasteInfo::kMaxPasteChars + 1, QLatin1Char('z')), QClipboard::Clipboard);
+        f.view.pasteClipboard();
+        f.click(f.at(2, 0), Qt::RightButton);
+        QCOMPARE(refused.count(), 2);
+        QCOMPARE(refused.at(0).at(0).value<qsizetype>(), PasteInfo::kMaxPasteChars + 1);
+        QVERIFY(asked.isEmpty());
+        QVERIFY(f.out.isEmpty());
         // Nothing here accepts a drop, so there is no drag-and-drop route to gate.
         QVERIFY(!f.view.acceptDrops());
         QVERIFY(!f.view.viewport()->acceptDrops());

@@ -94,6 +94,8 @@ public slots:
     void scrollToBottom();
 
 signals:
+    // A paste over PasteInfo::kMaxPasteChars was refused (nothing sent).
+    void pasteRefused(qsizetype chars);
     void gridSizeChanged(int rows, int cols);
     void contextMenuRequested(const QPoint &globalPos);
 
