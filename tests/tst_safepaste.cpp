@@ -393,11 +393,13 @@ private slots:
         w.action(QStringLiteral("paste"))->trigger();
         QCOMPARE(sentBy(out), QByteArray("one\rtwo"));
 
-        // The Alt+P mnemonic is on the button.
+        // The Alt+P mnemonic is on the button (not on macOS); a click always works.
         Seen s2;
         withPasteDialog(&s2, [](QDialog *d) {
             auto *paste = child<QPushButton>(d, "pasteButton");
+#ifndef Q_OS_MACOS // macOS has no Alt mnemonics: Qt drops the & there
             QCOMPARE(QKeySequence::mnemonic(paste->text()), QKeySequence(Qt::ALT | Qt::Key_P));
+#endif
             paste->click();
         });
         w.action(QStringLiteral("paste"))->trigger();

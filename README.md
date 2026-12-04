@@ -78,7 +78,7 @@ SSH itself.
 - **Safe paste:** a paste with any line break asks first: the whole text in a
   scrollable monospace view with tabs, CR, ESC and other control or invisible
   characters made visible, the line and character counts, Cancel as the default
-  (Escape and Enter cancel; **Paste** needs a click or Alt+P), and “don’t ask
+  (Escape and Enter cancel; **Paste** needs a click or, on Linux, Alt+P), and “don’t ask
   again for this session”. Turn it off in Preferences → **Confirm before pasting
   multiple lines**. Copies are plain text with trailing whitespace trimmed.
 - **Find** (Ctrl+Shift+F): search the current tab’s scrollback + screen; case,
@@ -398,7 +398,7 @@ read-only monospace view, never cut short; tab shows as ␉, carriage return as
 controls as `\xNN`, and zero-width or direction-changing characters as
 `\uNNNN`, while line breaks stay real line breaks. **Cancel** is the default
 button and has the focus, Escape cancels, and Enter never pastes; **Paste**
-(Alt+P) needs a click, or Space or Enter while it has the focus. Single-line
+(Alt+P on Linux) needs a click, or Space or Enter while it has the focus. Single-line
 pastes go straight through. The setting **Confirm before pasting multiple
 lines** (Preferences → Mouse and clipboard, on by default,
 `clipboard/confirmMultilinePaste`) turns the dialog off. After you confirm, the
