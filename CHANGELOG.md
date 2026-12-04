@@ -8,6 +8,18 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.8.0 — 2026-12-04
+
+### Changed
+- The multi-line paste confirmation (**Paste N lines?**) now shows the whole text that will be pasted in its scrollable, read-only monospace view instead of the first 12 lines with long lines cut at 200 characters, so nothing can sit out of sight. The summary also gives the character count. Tab shows as ␉ and carriage return as ␍ (CRLF and lone CR each end a displayed line), the other control characters keep their Control Pictures symbols, C1 controls show as `\xNN` (they used to show as `<NN>`), and zero-width, bidirectional-override, line/paragraph separator and BOM characters, which paste as they are and were invisible, show as `\uNNNN` with a note. Display only: the text pasted is still the original, through the same bracketed-paste handling and control-character filter as before.
+- The dialog puts the focus on **Cancel** when it opens (it used to land on the text view), so Escape and Enter cancel and only a click on **Paste**, Alt+P, or Space/Enter with the focus on Paste pastes.
+- Preferences label for the setting is **Confirm before pasting multiple lines** (it said "Ask before pasting text with more than one line"); the key (`clipboard/confirmMultilinePaste`) and the default (on) are unchanged.
+
+### Tests
+- `tst_pasteguard`: line-break detection (LF, CR, CRLF, a trailing newline, one line, empty), character counts, and the full-text visualization of tab, CR, ESC, C0, DEL, C1 and invisible characters.
+- `tst_safepaste` (offscreen): the dialog shows all lines with controls visible and the counts; Cancel is the default and focused, and Enter and Escape cancel; Paste needs explicit activation; a confirmed paste sends the original bytes with bracketed paste on and off and a cancel sends nothing; every paste path (Edit menu, context menu, right-click, middle-click on CLIPBOARD and PRIMARY, Paste Primary) is gated and a single line goes straight through; the Preferences label.
+- `tst_view`: every `TerminalView` paste route calls the paste guard with the exact text, and a refusal sends nothing.
+
 ## 1.7.8 — 2026-12-02
 
 ### Documentation

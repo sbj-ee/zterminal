@@ -1,8 +1,12 @@
 // Safe copy and paste in the UI (offscreen): Preferences toggles (on by
 // default), plain-text trimmed copy, and the multi-line paste confirmation
-// (line count, preview, cancel, "don't ask again", bracketed-paste note).
+// (line count, the whole text with controls visible, Cancel as the default
+// button, Escape/Enter cancel, Alt+P pastes, every paste path gated, the
+// original bytes sent on Paste with bracketed paste on and off, "don't ask
+// again", bracketed-paste note).
 // Serial pacing with the confirmation is covered in tst_serialui.
 #include "AppSettings.hpp"
+#include "MouseSettings.hpp"
 #include "CommandLine.hpp"
 #include "MainWindow.hpp"
 #include "PreferencesDialog.hpp"
@@ -12,9 +16,13 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QFontDatabase>
 #include <QClipboard>
 #include <QLabel>
+#include <QMenu>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
@@ -24,6 +32,8 @@
 #include <QTimer>
 
 #include <functional>
+#include <utility>
+#include <vector>
 
 using namespace zterminal;
 
@@ -73,6 +83,33 @@ void answerPaste(Seen *seen, bool accept, bool dontAsk = false)
     timer->start();
 }
 
+// Run `act` on the next paste confirmation (a real, modal, offscreen dialog),
+// then close it if `act` didn't. Fails the test if none appears.
+void withPasteDialog(Seen *seen, std::function<void(QDialog *)> act)
+{
+    auto *timer = new QTimer;
+    timer->setInterval(20);
+    QObject::connect(timer, &QTimer::timeout, [=]() {
+        auto *m = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!m || m->objectName() != QLatin1String("pasteConfirmDialog")) {
+            return;
+        }
+        timer->stop();
+        timer->deleteLater();
+        seen->shown = true;
+        seen->summary = child<QLabel>(m, "pasteSummary")->text();
+        if (auto *n = m->findChild<QLabel *>(QStringLiteral("pasteNotes"))) {
+            seen->notes = n->text();
+        }
+        seen->preview = child<QPlainTextEdit>(m, "pastePreview")->toPlainText();
+        act(m);
+        if (m->isVisible()) {
+            m->reject();
+        }
+    });
+    timer->start();
+}
+
 LaunchRequest idle()
 {
     return parseCommandLine({QStringLiteral("-e"), QStringLiteral("sleep"), QStringLiteral("60")});
@@ -110,6 +147,7 @@ private slots:
         auto *confirm = child<QCheckBox>(&dlg, "confirmMultilinePaste");
         QVERIFY(trim->isChecked());
         QVERIFY(confirm->isChecked());
+        QCOMPARE(confirm->text(), QStringLiteral("Confirm before pasting multiple lines"));
         trim->setChecked(false);
         confirm->setChecked(false);
         const AppSettings r = dlg.result();
@@ -166,7 +204,7 @@ private slots:
         w.action(QStringLiteral("paste"))->trigger();
         QVERIFY(seen.shown);
         QVERIFY2(seen.summary.contains(QStringLiteral("Paste 4 lines")), qPrintable(seen.summary));
-        QCOMPARE(seen.preview, QStringLiteral("conf t\ninterface Gi1/0/1\n shutdown\nend"));
+        QCOMPARE(seen.preview, QStringLiteral("conf t\ninterface Gi1/0/1\n shutdown\nend\n")); // exactly the text, trailing newline too
         QVERIFY(seen.notes.contains(QStringLiteral("like pressing Enter")));
         QVERIFY(sentBy(out).isEmpty());
 
@@ -267,6 +305,204 @@ private slots:
         QVERIFY(seen.shown);
         QVERIFY(seen.preview.startsWith(QStringLiteral("ls\u241b[8m secret")));
         QVERIFY(seen.notes.contains(QStringLiteral("1 control character")));
+    }
+
+    void dialogShowsTheWholeTextAndCounts()
+    {
+        MainWindow w(idle(), {});
+        w.show();
+        QString text;
+        for (int i = 0; i < 40; ++i) {
+            text += QStringLiteral("echo %1 \t# tabbed\r\n").arg(i);
+        }
+        text += QStringLiteral("last\x1b[0m");
+        QApplication::clipboard()->setText(text);
+        Seen seen;
+        withPasteDialog(&seen, [&](QDialog *d) {
+            QVERIFY(child<QPlainTextEdit>(d, "pastePreview")->isReadOnly());
+            QCOMPARE(child<QPlainTextEdit>(d, "pastePreview")->font(), QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        });
+        w.action(QStringLiteral("paste"))->trigger();
+        QVERIFY(seen.shown);
+        QVERIFY2(seen.summary.contains(QStringLiteral("Paste 41 lines")), qPrintable(seen.summary));
+        QVERIFY2(seen.summary.contains(QStringLiteral("%1 characters").arg(text.size())), qPrintable(seen.summary));
+        // All 41 lines, none cut; TAB, CR and ESC visible; line breaks real.
+        QCOMPARE(seen.preview.count(QLatin1Char('\n')), 40);
+        QVERIFY(seen.preview.startsWith(QStringLiteral("echo 0 \u2409# tabbed\u240d\necho 1 ")));
+        QVERIFY(seen.preview.contains(QStringLiteral("echo 39 ")));
+        QVERIFY(seen.preview.endsWith(QStringLiteral("last\u241b[0m")));
+        QVERIFY(!seen.preview.contains(QLatin1Char('\x1b')));
+        QVERIFY(!seen.preview.contains(QLatin1Char('\t')));
+    }
+
+    void cancelIsTheDefaultAndEnterEscapeCancel()
+    {
+        MainWindow w(idle(), {});
+        w.show();
+        QSignalSpy out(w.terminal(), &Terminal::output);
+        QApplication::clipboard()->setText(QStringLiteral("rm a\nrm b\n"));
+
+        // Initial state: Cancel is the default button and has the focus.
+        Seen s1;
+        withPasteDialog(&s1, [](QDialog *d) {
+            auto *cancel = d->findChild<QDialogButtonBox *>(QStringLiteral("buttons"))->button(QDialogButtonBox::Cancel);
+            QVERIFY(cancel->isDefault());
+            QVERIFY(!child<QPushButton>(d, "pasteButton")->isDefault());
+            QCOMPARE(d->focusWidget(), cancel);
+            QTest::keyClick(d->focusWidget(), Qt::Key_Return); // Enter must not confirm
+            QCOMPARE(d->result(), int(QDialog::Rejected));
+        });
+        w.action(QStringLiteral("paste"))->trigger();
+        QVERIFY(s1.shown);
+        QVERIFY(sentBy(out).isEmpty());
+
+        Seen s2;
+        withPasteDialog(&s2, [](QDialog *d) {
+            QTest::keyClick(d, Qt::Key_Enter); // keypad Enter, sent to the dialog itself
+            QCOMPARE(d->result(), int(QDialog::Rejected));
+        });
+        w.action(QStringLiteral("paste"))->trigger();
+        QVERIFY(s2.shown);
+        QVERIFY(sentBy(out).isEmpty());
+
+        Seen s3;
+        withPasteDialog(&s3, [](QDialog *d) {
+            QTest::keyClick(d, Qt::Key_Escape);
+            QCOMPARE(d->result(), int(QDialog::Rejected));
+        });
+        w.action(QStringLiteral("paste"))->trigger();
+        QVERIFY(s3.shown);
+        QVERIFY(sentBy(out).isEmpty());
+    }
+
+    void pasteNeedsExplicitActivation()
+    {
+        MainWindow w(idle(), {});
+        w.show();
+        QSignalSpy out(w.terminal(), &Terminal::output);
+        QApplication::clipboard()->setText(QStringLiteral("one\ntwo"));
+
+        // Keyboard focus on Paste, then Space.
+        Seen s1;
+        withPasteDialog(&s1, [](QDialog *d) {
+            auto *paste = child<QPushButton>(d, "pasteButton");
+            paste->setFocus();
+            QTest::keyClick(paste, Qt::Key_Space);
+            QCOMPARE(d->result(), int(QDialog::Accepted));
+        });
+        w.action(QStringLiteral("paste"))->trigger();
+        QCOMPARE(sentBy(out), QByteArray("one\rtwo"));
+
+        // The Alt+P mnemonic is on the button.
+        Seen s2;
+        withPasteDialog(&s2, [](QDialog *d) {
+            auto *paste = child<QPushButton>(d, "pasteButton");
+            QCOMPARE(QKeySequence::mnemonic(paste->text()), QKeySequence(Qt::ALT | Qt::Key_P));
+            paste->click();
+        });
+        w.action(QStringLiteral("paste"))->trigger();
+        QCOMPARE(sentBy(out), QByteArray("one\rtwo"));
+    }
+
+    void confirmedPasteSendsTheOriginalText()
+    {
+        MainWindow w(idle(), {});
+        w.show();
+        QSignalSpy out(w.terminal(), &Terminal::output);
+        // TAB, CRLF, a lone CR, ESC (stripped by the existing filter) and a
+        // forged end-of-paste marker (removed by it): all exactly as before.
+        const QString text = QStringLiteral("a\tb\r\nc\rd\x1b[31me\x1b[201~f\n");
+        const QByteArray expected = Terminal::preparePasteBytes(text);
+        QCOMPARE(expected, QByteArray("a\tb\rc\rd[31mef\r"));
+        QApplication::clipboard()->setText(text);
+
+        // Bracketed paste off.
+        Seen s1;
+        withPasteDialog(&s1, [](QDialog *d) { child<QPushButton>(d, "pasteButton")->click(); });
+        w.action(QStringLiteral("paste"))->trigger();
+        QVERIFY(s1.shown);
+        QCOMPARE(sentBy(out), expected);
+
+        // Bracketed paste on: wrapped, same bytes inside, never the visualization.
+        w.terminal()->feed("\x1b[?2004h");
+        Seen s2;
+        withPasteDialog(&s2, [](QDialog *d) { child<QPushButton>(d, "pasteButton")->click(); });
+        w.action(QStringLiteral("paste"))->trigger();
+        QVERIFY(s2.shown);
+        QCOMPARE(sentBy(out), QByteArray("\x1b[200~") + expected + QByteArray("\x1b[201~"));
+
+        // Cancel with bracketed paste on: nothing, not even the markers.
+        Seen s3;
+        withPasteDialog(&s3, [](QDialog *d) { d->reject(); });
+        w.action(QStringLiteral("paste"))->trigger();
+        QVERIFY(s3.shown);
+        QVERIFY(sentBy(out).isEmpty());
+    }
+
+    void everyPastePathIsGated()
+    {
+        MainWindow w(idle(), {});
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QSignalSpy out(w.terminal(), &Terminal::output);
+        QApplication::clipboard()->setText(QStringLiteral("p\nq\n"));
+        MouseSettings m;
+        m.middleClick = MiddleClickAction::PasteClipboard;
+        w.view()->setMouseSettings(m);
+
+        auto mouseClick = [&](Qt::MouseButton b) {
+            const QPoint p(5, 5);
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent e(type, QPointF(p), QPointF(w.view()->viewport()->mapToGlobal(p)), b,
+                              type == QEvent::MouseButtonPress ? b : Qt::NoButton, {});
+                QApplication::sendEvent(w.view()->viewport(), &e);
+            }
+        };
+        // Each path must show the dialog (Cancel here: nothing may be sent).
+        const std::vector<std::pair<const char *, std::function<void()>>> paths = {
+            {"Edit > Paste / Ctrl+Shift+V", [&]() { w.action(QStringLiteral("paste"))->trigger(); }},
+            {"context menu Paste",
+             [&]() {
+                 QAction *a = nullptr;
+                 for (QAction *c : w.contextMenu()->actions()) {
+                     if (c->objectName() == QLatin1String("paste")) {
+                         a = c;
+                     }
+                 }
+                 QVERIFY(a);
+                 a->trigger();
+             }},
+            {"right-click", [&]() { mouseClick(Qt::RightButton); }},
+            {"middle-click (CLIPBOARD)", [&]() { mouseClick(Qt::MiddleButton); }},
+            {"middle-click (PRIMARY)",
+             [&]() {
+                 MouseSettings pm;
+                 pm.middleClick = MiddleClickAction::PastePrimary;
+                 w.view()->setMouseSettings(pm);
+                 w.terminal()->feed("p\r\nq\r\n");
+                 w.action(QStringLiteral("selectAll"))->trigger(); // fills PRIMARY (or the fallback)
+                 mouseClick(Qt::MiddleButton);
+             }},
+            {"Edit > Paste Primary", [&]() { w.action(QStringLiteral("pastePrimary"))->trigger(); }},
+        };
+        for (const auto &[name, run] : paths) {
+            Seen seen;
+            withPasteDialog(&seen, [](QDialog *d) { d->reject(); });
+            run();
+            QVERIFY2(seen.shown, name);
+            QVERIFY2(sentBy(out).isEmpty(), name);
+        }
+        // And a single line goes straight through on every path (no dialog).
+        QApplication::clipboard()->setText(QStringLiteral("one line"));
+        MouseSettings cm;
+        cm.middleClick = MiddleClickAction::PasteClipboard;
+        w.view()->setMouseSettings(cm);
+        mouseClick(Qt::RightButton);
+        QCOMPARE(sentBy(out), QByteArray("one line"));
+        mouseClick(Qt::MiddleButton);
+        QCOMPARE(sentBy(out), QByteArray("one line"));
+        w.action(QStringLiteral("paste"))->trigger();
+        QCOMPARE(sentBy(out), QByteArray("one line"));
     }
 };
 

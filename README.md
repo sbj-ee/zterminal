@@ -6,10 +6,10 @@ A PuTTY-like terminal emulator for **Linux (amd64)** and **macOS Apple Silicon**
 built with C++20, Qt 6 Widgets, and
 [libvterm](https://www.leonerd.org.uk/code/libvterm/).
 
-**1.7.8** — local shell, SSH, and serial sessions with tabs, an encrypted password
+**1.8.0** — local shell, SSH, and serial sessions with tabs, an encrypted password
 vault, session logging, safe paste, Find, keepalive/reconnect, signed in-app
 updates, and brand colour themes with a theme editor. The version is shown in
-the window title (`zterminal 1.7.8 — <session>`), in Help → About and by
+the window title (`zterminal 1.8.0 — <session>`), in Help → About and by
 `zterminal --version`. Release history: [CHANGELOG.md](CHANGELOG.md). Design
 notes: [docs/PLAN.md](docs/PLAN.md). Build and release specification:
 [SPEC.md](SPEC.md).
@@ -75,8 +75,12 @@ SSH itself.
   Session → Send Stored Login. See [Password vault](#password-vault).
 - **Session logging:** Session → Start/Stop Logging (Ctrl+Shift+G) or automatic
   per saved session; red **● REC** while logging. See [Session logs](#session-logs).
-- **Safe paste:** multi-line pastes ask first (line count, preview, “don’t ask
-  again for this session”). Copies are plain text with trailing whitespace trimmed.
+- **Safe paste:** a paste with any line break asks first: the whole text in a
+  scrollable monospace view with tabs, CR, ESC and other control or invisible
+  characters made visible, the line and character counts, Cancel as the default
+  (Escape and Enter cancel; **Paste** needs a click or Alt+P), and “don’t ask
+  again for this session”. Turn it off in Preferences → **Confirm before pasting
+  multiple lines**. Copies are plain text with trailing whitespace trimmed.
 - **Find** (Ctrl+Shift+F): search the current tab’s scrollback + screen; case,
   regex, wrap; all matches highlighted with a count.
 - **Keepalive / reconnect:** SSH keepalives (30 s × 3 by default, per session).
@@ -384,8 +388,22 @@ what you type.
 
 Selecting copies (PRIMARY, and CLIPBOARD unless turned off); right-click pastes
 CLIPBOARD; Ctrl+Shift+C/V also work, and so do ⌘C/⌘V on macOS. A paste that
-contains a line break asks first (**Paste N lines?**); Cancel is the default.
-Single-line pastes go straight through. Bracketed paste is honored when the program enabled it.
+contains a line break (LF, CR or CRLF, a single trailing one included) asks
+first (**Paste N lines?**, with the line and character counts). Every way of
+pasting goes through the same check: Edit → Paste (Ctrl+Shift+V, ⌘V on macOS),
+Edit → Paste Primary (Shift+Insert), the Ctrl+right-click menu, right-click and
+middle-click. The dialog shows the exact text to be pasted in a scrollable,
+read-only monospace view, never cut short; tab shows as ␉, carriage return as
+␍, ESC as ␛, other C0 controls and DEL as their Control Pictures symbol, C1
+controls as `\xNN`, and zero-width or direction-changing characters as
+`\uNNNN`, while line breaks stay real line breaks. **Cancel** is the default
+button and has the focus, Escape cancels, and Enter never pastes; **Paste**
+(Alt+P) needs a click, or Space or Enter while it has the focus. Single-line
+pastes go straight through. The setting **Confirm before pasting multiple
+lines** (Preferences → Mouse and clipboard, on by default,
+`clipboard/confirmMultilinePaste`) turns the dialog off. After you confirm, the
+original text is pasted, exactly as without the dialog. Bracketed paste is
+honored when the program enabled it.
 Pasted text never carries control characters: ESC, the other C0 controls
 (except tab and line breaks), DEL and C1 are removed before sending, so a
 paste can't end a bracketed paste early, inject escape sequences or send
@@ -398,7 +416,7 @@ or tab title.
 
 ## Status and known gaps
 
-Current release: **1.7.8** (tag `v1.7.8`). 1.7.5 (documentation only) was never tagged; its changes shipped in 1.7.6. 1.6.6–1.7.1 were never released
+Current release: **1.8.0** (tag `v1.8.0`). 1.7.5 (documentation only) was never tagged; its changes shipped in 1.7.6. 1.6.6–1.7.1 were never released
 separately (`v1.7.1` was tagged but its release build failed) and shipped in
 1.7.2. 1.6.3 and 1.6.4 were never tagged separately and shipped in 1.6.5. 1.5.1 (documentation only) was never tagged; its
 changes shipped in 1.6.0. What zterminal deliberately does not do (yet), from the

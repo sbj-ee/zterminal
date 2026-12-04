@@ -1,6 +1,7 @@
 // Safe copy and paste, core parts: trailing-whitespace trimming of copied
 // text, paste analysis (line count, preview, control characters, paced send
-// time) and the bracketed-paste probe.
+// time), the multi-line test every paste is gated on, the full-text
+// visualization and the bracketed-paste probe.
 #include "MouseSettings.hpp"
 #include "PasteGuard.hpp"
 #include "Selection.hpp"
@@ -81,6 +82,66 @@ private slots:
 
         PasteInfo longLine = PasteInfo::analyze(QString(500, QLatin1Char('x')) + QStringLiteral("\nb"), 12, 100);
         QCOMPARE(longLine.preview.split(QLatin1Char('\n')).front().size(), 101); // 100 + "…"
+    }
+
+    void lineBreakDetection()
+    {
+        QVERIFY(!PasteInfo::hasLineBreak(QString()));
+        QVERIFY(!PasteInfo::hasLineBreak(QStringLiteral("show vlan brief")));
+        QVERIFY(!PasteInfo::hasLineBreak(QStringLiteral("tab\tseparated  spaces")));
+        QVERIFY(PasteInfo::hasLineBreak(QStringLiteral("a\nb")));
+        QVERIFY(PasteInfo::hasLineBreak(QStringLiteral("a\rb")));
+        QVERIFY(PasteInfo::hasLineBreak(QStringLiteral("a\r\nb")));
+        QVERIFY(PasteInfo::hasLineBreak(QStringLiteral("ls\n"))); // a lone trailing newline runs the command
+        QVERIFY(PasteInfo::hasLineBreak(QStringLiteral("ls\r")));
+        QVERIFY(PasteInfo::hasLineBreak(QStringLiteral("ls\r\n")));
+        QVERIFY(PasteInfo::hasLineBreak(QStringLiteral("\n")));
+        // The gate and the analysis agree for every shape of text.
+        for (const QString &t : {QString(), QStringLiteral("x"), QStringLiteral("x\n"), QStringLiteral("\n"),
+                                 QStringLiteral("\r"), QStringLiteral("a\nb"), QStringLiteral("a\r\nb\r\n"),
+                                 QStringLiteral("a\tb"), QStringLiteral("\x1b[2Jx")}) {
+            QCOMPARE(PasteInfo::analyze(t).needsConfirm(), PasteInfo::hasLineBreak(t));
+        }
+    }
+
+    void countsCharactersAndLines()
+    {
+        const PasteInfo i = PasteInfo::analyze(QStringLiteral("h\u00e9llo\r\nw\U0001F600rld\n"));
+        QCOMPARE(i.lines, 2);
+        QCOMPARE(i.chars, qsizetype(5 + 2 + 1 + 4 + 1)); // code points, not UTF-16 units
+        QCOMPARE(PasteInfo::analyze(QString()).chars, qsizetype(0));
+    }
+
+    void visualizeShowsEverything()
+    {
+        // Plain text, newlines kept as real line breaks.
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("a\nb\n")), QStringLiteral("a\nb\n"));
+        // TAB, CR (alone and in CRLF), ESC, BEL, NUL, DEL.
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("a\tb")), QStringLiteral("a\u2409b"));
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("a\r\nb")), QStringLiteral("a\u240d\nb"));
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("a\rb")), QStringLiteral("a\u240d\nb"));
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("\x1b[31m\x07")), QStringLiteral("\u241b[31m\u2407"));
+        QCOMPARE(PasteInfo::visualize(QString(QChar(0))), QStringLiteral("\u2400"));
+        QCOMPARE(PasteInfo::visualize(QString(QChar(0x7f))), QStringLiteral("\u2421"));
+        // C1 controls as \xNN text.
+        QCOMPARE(PasteInfo::visualize(QString(QChar(0x9b))), QStringLiteral("\\x9b"));
+        QCOMPARE(PasteInfo::visualize(QString(QChar(0x85))), QStringLiteral("\\x85"));
+        // Characters that hide text: zero-width space, right-to-left override,
+        // BOM, paragraph separator.
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("a\u200b\u202e\ufeff\u2029")),
+                 QStringLiteral("a\\u200b\\u202e\\ufeff\\u2029"));
+        // Printable non-ASCII is untouched.
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("caf\u00e9 \u65e5\U0001F600")), QStringLiteral("caf\u00e9 \u65e5\U0001F600"));
+        // Nothing is dropped or cut: a long paste is shown in full.
+        QString big;
+        for (int i = 0; i < 500; ++i) {
+            big += QStringLiteral("line %1 ").arg(i) + QString(300, QLatin1Char('x')) + QLatin1Char('\n');
+        }
+        QCOMPARE(PasteInfo::visualize(big), big);
+        // The count of control characters and of invisible ones.
+        const PasteInfo ctl = PasteInfo::analyze(QStringLiteral("a\x1b\u200b\u202e\tb\n"));
+        QCOMPARE(ctl.controlChars, 1); // ESC; TAB and the newline are not counted
+        QCOMPARE(ctl.invisibleChars, 2);
     }
 
     void pacedTime()

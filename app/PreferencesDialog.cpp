@@ -52,7 +52,7 @@ PreferencesDialog::PreferencesDialog(const AppSettings &current, QWidget *parent
     m_trimCopy->setObjectName(QStringLiteral("trimCopiedWhitespace"));
     m_trimCopy->setChecked(current.trimCopiedWhitespace);
     mouseForm->addRow(m_trimCopy);
-    m_confirmPaste = new QCheckBox(QStringLiteral("Ask before pasting text with more than one line"));
+    m_confirmPaste = new QCheckBox(QStringLiteral("Confirm before pasting multiple lines"));
     m_confirmPaste->setObjectName(QStringLiteral("confirmMultilinePaste"));
     m_confirmPaste->setChecked(current.confirmMultilinePaste);
     mouseForm->addRow(m_confirmPaste);
