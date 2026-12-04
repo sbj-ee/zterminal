@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QString>
 
 namespace zterminal {
@@ -12,8 +13,6 @@ struct PasteInfo {
     int invisibleChars = 0;      // zero-width, bidi, separators, fillers, selectors, tags (sent as-is)
     qsizetype chars = 0;         // characters (Unicode code points) in the text
     qsizetype bytes = 0;         // UTF-8 bytes that would be sent
-    QString preview;             // first lines, controls made visible, long lines cut
-    int previewLines = 0;        // lines shown in preview
     // A paste with any line break needs confirming: it would run commands.
     bool needsConfirm() const { return lines > 1 || endsWithNewline; }
 
@@ -29,13 +28,30 @@ struct PasteInfo {
     // Line breaks stay real line breaks (CR, CRLF and LF each end a line), so
     // the lines read as they will run. For display only: never paste this.
     static QString visualize(const QString &text);
-    // The same, stopping before the output would pass maxShown UTF-16 units
-    // (never cutting an escape in half). *shownChars, if given, gets how many
-    // code points of the text are in the output; fewer than the text has means
-    // the rest was left out. maxShown < 0 means no limit.
-    static QString visualize(const QString &text, qsizetype maxShown, qsizetype *shownChars);
+    // A stand-in: a span of the shown text that is a symbol or escape code (or
+    // a fold marker), not the character itself.
+    struct Mark {
+        qsizetype start = 0;
+        qsizetype length = 0;
+        friend bool operator==(const Mark &, const Mark &) = default;
+    };
+    struct Shown {
+        QString text;      // what the view shows
+        qsizetype chars = 0; // code points of the paste in it; fewer than the paste has = the rest left out
+        QList<Mark> marks; // the stand-ins, in order, adjacent ones merged
+        int folds = 0;     // continuation rows added for long lines
+    };
+    // visualize() for a view, bounded so it can be laid out quickly: it stops
+    // before the shown text would pass maxShown UTF-16 units, and a shown line
+    // longer than maxLine continues on a new row that starts with a marked
+    // U+21AA. A text view lays out a line at about 1 ms per thousand
+    // characters (much worse when it mixes fonts) but only lays out the lines
+    // in sight, so it's line length, not total length, that freezes it.
+    // Never splits an escape, a CRLF or a surrogate pair. < 0 means no limit.
+    static Shown visualizeForView(const QString &text, qsizetype maxShown, qsizetype maxLine);
 
-    static PasteInfo analyze(const QString &text, int maxPreviewLines = 12, int maxLineChars = 200);
+    // Counts only; the dialog shows the text through visualize().
+    static PasteInfo analyze(const QString &text);
     // Rough time a paced serial send takes: charDelay after every byte, the
     // larger of the two after each line end.
     static qint64 pacedMilliseconds(const QByteArray &bytes, int charDelayMs, int lineDelayMs);

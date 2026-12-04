@@ -2,7 +2,7 @@
 
 #include "Terminal.hpp"
 
-#include <QStringList>
+#include <QList>
 
 #include <algorithm>
 
@@ -49,7 +49,7 @@ bool isInvisible(char32_t u)
 // beyond the BMP, \UNNNNNNNN. Appends in place: one allocation per character
 // made a multi-megabyte paste slow. (Not via QString::fromUcs4: its converter
 // swallows a lone BOM.)
-void appendVisible(QString &out, char32_t u)
+bool appendVisible(QString &out, char32_t u)
 {
     if (u < 0x20) {
         out += QChar(0x2400 + static_cast<char16_t>(u));
@@ -63,18 +63,12 @@ void appendVisible(QString &out, char32_t u)
     } else if (QChar::requiresSurrogates(u)) {
         out += QChar(QChar::highSurrogate(u));
         out += QChar(QChar::lowSurrogate(u));
+        return false;
     } else {
         out += QChar(static_cast<char16_t>(u));
+        return false;
     }
-}
-
-QString visible(const QString &line)
-{
-    QString out;
-    for (const char32_t u : line.toUcs4()) {
-        appendVisible(out, u);
-    }
-    return out;
+    return true; // a stand-in, not the character itself
 }
 
 } // namespace
@@ -86,49 +80,78 @@ bool PasteInfo::hasLineBreak(const QString &text)
 
 QString PasteInfo::visualize(const QString &text)
 {
-    return visualize(text, -1, nullptr);
+    return visualizeForView(text, -1, -1).text;
 }
 
-QString PasteInfo::visualize(const QString &text, qsizetype maxShown, qsizetype *shownChars)
+PasteInfo::Shown PasteInfo::visualizeForView(const QString &text, qsizetype maxShown, qsizetype maxLine)
 {
-    QString out;
+    Shown r;
+    QString &out = r.text;
     out.reserve(maxShown >= 0 ? std::min(text.size() + 16, maxShown) : text.size() + 16);
+    const auto mark = [&r](qsizetype start, qsizetype len) {
+        if (!r.marks.isEmpty() && r.marks.last().start + r.marks.last().length == start) {
+            r.marks.last().length += len; // one span for a run of stand-ins
+        } else {
+            r.marks.append({start, len});
+        }
+    };
     const auto ucs4 = text.toUcs4();
     const qsizetype n = ucs4.size();
+    qsizetype lineStart = 0; // where the current shown row starts in out
     qsizetype i = 0;
     for (; i < n; ++i) {
         // Stop before a character would take the output past the limit, so an
-        // escape like ‮ is never shown cut in half.
+        // escape code is never shown cut in half.
         if (maxShown >= 0 && out.size() >= maxShown) {
             break;
         }
         const qsizetype before = out.size();
         const qsizetype first = i; // a CRLF consumes two
         const char32_t u = ucs4.at(i);
+        const bool lineEnd = u == U'\n' || u == U'\r';
+        // Fold a long row before this character (a line end never needs one).
+        qsizetype fold = 0;
+        if (maxLine > 0 && !lineEnd && out.size() - lineStart >= maxLine) {
+            out += QLatin1Char('\n');
+            out += QChar(0x21aa);
+            fold = 2;
+        }
+        const qsizetype at = out.size();
+        qsizetype markLen = 0; // how much of what was just added is a stand-in
         if (u == U'\n') {
             out += QLatin1Char('\n');
         } else if (u == U'\r') {
-            out += QChar(0x240d); // \r\n is one line end, shown as ␍ then the break
+            out += QChar(0x240d); // CRLF is one line end, shown as the CR symbol then the break
             out += QLatin1Char('\n');
+            markLen = 1;
             if (i + 1 < n && ucs4.at(i + 1) == U'\n') {
                 ++i;
             }
-        } else {
-            appendVisible(out, u);
+        } else if (appendVisible(out, u)) {
+            markLen = out.size() - at;
         }
         if (maxShown >= 0 && out.size() > maxShown) {
             out.truncate(before); // this character didn't fit: leave it out whole
             i = first;
             break;
         }
+        if (fold) {
+            ++r.folds;
+            lineStart = before + 1;
+            mark(before + 1, 1); // the marker, not the break
+        }
+        if (markLen > 0) {
+            mark(at, markLen);
+        }
+        if (lineEnd) {
+            lineStart = out.size();
+        }
     }
-    if (shownChars) {
-        *shownChars = i;
-    }
-    return out;
+    r.chars = i;
+    return r;
 }
 
-PasteInfo PasteInfo::analyze(const QString &text, int maxPreviewLines, int maxLineChars)
+PasteInfo PasteInfo::analyze(const QString &text)
 {
     PasteInfo info;
     if (text.isEmpty()) {
@@ -141,8 +164,7 @@ PasteInfo PasteInfo::analyze(const QString &text, int maxPreviewLines, int maxLi
     if (info.endsWithNewline) {
         t.chop(1);
     }
-    const QStringList lines = t.split(QLatin1Char('\n'));
-    info.lines = static_cast<int>(lines.size());
+    info.lines = static_cast<int>(t.count(QLatin1Char('\n'))) + 1;
     for (const char32_t u : text.toUcs4()) {
         ++info.chars;
         if (isControl(u)) {
@@ -152,19 +174,6 @@ PasteInfo PasteInfo::analyze(const QString &text, int maxPreviewLines, int maxLi
         }
     }
     info.bytes = Terminal::preparePasteBytes(text).size();
-    QStringList shown;
-    for (const QString &l : lines) {
-        if (shown.size() >= maxPreviewLines) {
-            break;
-        }
-        QString v = visible(l);
-        if (v.size() > maxLineChars) {
-            v = v.left(maxLineChars) + QChar(0x2026);
-        }
-        shown << v;
-    }
-    info.previewLines = static_cast<int>(shown.size());
-    info.preview = shown.join(QLatin1Char('\n'));
     return info;
 }
 

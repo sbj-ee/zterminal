@@ -398,10 +398,16 @@ read-only monospace view; tab shows as ␉, carriage return as
 controls as `\xNN`, and invisible characters (zero-width, direction-changing,
 fillers, variation selectors, and the tag characters U+E0000–E007F that can hide
 a whole ASCII message) as `\uNNNN` or `\UNNNNNNNN`, while line breaks stay real
-line breaks. A paste too long to lay out quickly (over 256K characters as shown)
-is shown up to that point, with a bold warning saying how many characters are
-left out and that all of them will still be pasted; the counts cover the whole
-text. **Cancel** is the default
+line breaks. These stand-ins are highlighted, so a real ESC reads differently
+from `␛` or `\x1b` typed out in the text. The notes under the summary say what
+each kind is and what happens to it: control characters are removed before
+sending, invisible ones and tabs are sent as they are (and, without bracketed
+paste, a shell may take a tab as a completion request). A line longer than 1,024
+characters continues on the next row after a highlighted ↪, which is not a line
+break; this keeps the dialog quick, since a text view is slow to lay out a long
+row. A paste over about a million characters as shown is shown up to there, with
+a bold warning saying how many characters are left out and that all of them will
+still be pasted; the counts cover the whole text. **Cancel** is the default
 button and has the focus, Escape cancels, and Enter never pastes; **Paste**
 (Alt+P on Linux) needs a click, or Space or Enter while it has the focus. Single-line
 pastes go straight through. The setting **Confirm before pasting multiple

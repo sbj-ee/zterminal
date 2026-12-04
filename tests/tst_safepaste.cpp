@@ -10,6 +10,7 @@
 #include "CommandLine.hpp"
 #include "MainWindow.hpp"
 #include "PasteConfirmDialog.hpp"
+#include "PasteGuard.hpp"
 #include "PreferencesDialog.hpp"
 #include "Terminal.hpp"
 #include "TerminalView.hpp"
@@ -18,6 +19,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QElapsedTimer>
 #include <QFontDatabase>
 #include <QClipboard>
 #include <QLabel>
@@ -28,6 +30,9 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QTextLayout>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -336,35 +341,129 @@ private slots:
         QVERIFY(!seen.preview.contains(QLatin1Char('\t')));
     }
 
+    void standInsAreHighlightedAndNotesExplainThem()
+    {
+        // A real ESC and a real zero-width space next to the same things
+        // typed out: only the real ones are highlighted.
+        const QString text = QStringLiteral("a") + QChar(0x1b) + QStringLiteral(" \\x1b ") + QChar(0x200b)
+            + QStringLiteral(" \\u200b\tz\n");
+        PasteConfirmDialog::Context ctx;
+        PasteConfirmDialog d(text, ctx);
+        auto *view = child<QPlainTextEdit>(&d, "pastePreview");
+        QCoreApplication::processEvents(); // the highlighter runs once the event loop does
+        // Highlighter formats live on each block's layout, not in the document.
+        const auto boldAt = [&](int pos) {
+            const QTextBlock block = view->document()->findBlock(pos);
+            const int at = pos - block.position();
+            for (const QTextLayout::FormatRange &r : block.layout()->formats()) {
+                if (at >= r.start && at < r.start + r.length && r.format.fontWeight() == QFont::Bold) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const QString shown = view->toPlainText();
+        QCOMPARE(shown.at(1), QChar(0x241b));
+        QVERIFY(boldAt(1)); // real ESC
+        QVERIFY(!boldAt(0));
+        const int typedEsc = static_cast<int>(shown.indexOf(QStringLiteral("\\x1b")));
+        QVERIFY(!boldAt(typedEsc)); // typed out: plain
+        const int realZw = static_cast<int>(shown.indexOf(QStringLiteral("\\u200b")));
+        const int typedZw = static_cast<int>(shown.indexOf(QStringLiteral("\\u200b"), realZw + 1));
+        QVERIFY(boldAt(realZw) && boldAt(realZw + 5));
+        QVERIFY(!boldAt(typedZw) && !boldAt(typedZw + 5));
+        QVERIFY(boldAt(static_cast<int>(shown.indexOf(QChar(0x2409))))); // tab
+        // The notes say what's highlighted and what happens to each kind.
+        const QString notes = child<QLabel>(&d, "pasteNotes")->text();
+        QVERIFY2(notes.contains(QStringLiteral("1 control character(s), highlighted below")), qPrintable(notes));
+        QVERIFY(notes.contains(QStringLiteral("are removed before sending")));
+        QVERIFY(!notes.contains(QStringLiteral("except tab")));
+        QVERIFY(notes.contains(QStringLiteral("Tabs are highlighted below as ") + QChar(0x2409)
+                               + QStringLiteral(" and sent as tabs: a shell may take")));
+        QVERIFY(notes.contains(QStringLiteral("1 invisible formatting character(s)")));
+        QVERIFY(notes.contains(QStringLiteral("They are sent as they are.")));
+        // With bracketed paste the shell gets the tabs as text: no completion warning.
+        ctx.bracketedPaste = true;
+        PasteConfirmDialog b(text, ctx);
+        const QString bn = child<QLabel>(&b, "pasteNotes")->text();
+        QVERIFY(bn.contains(QStringLiteral("sent as tabs.")));
+        QVERIFY(!bn.contains(QStringLiteral("complete")));
+        // No tabs, no tab note.
+        PasteConfirmDialog n(QStringLiteral("a\nb"), ctx);
+        QVERIFY(!child<QLabel>(&n, "pasteNotes")->text().contains(QStringLiteral("Tabs")));
+    }
+
+    void manyStandInsStayQuick()
+    {
+        // Worst case for layout and highlighting: one line of stand-ins
+        // alternating with letters, so no spans merge and every character
+        // switches font. Folding keeps each row short.
+        QString text;
+        for (int i = 0; i < 600000; ++i) {
+            text += QLatin1Char('a');
+            text += QChar(0x01);
+        }
+        text += QLatin1Char('\n');
+        QElapsedTimer t;
+        t.start();
+        PasteConfirmDialog d(text, {});
+        d.show();
+        QCoreApplication::processEvents();
+        qInfo("dialog with ~1M alternating stand-ins on one line: %lld ms", t.elapsed());
+        QVERIFY(child<QLabel>(&d, "pasteTruncated"));
+    }
+
     void longPasteIsCappedNotFrozen()
     {
         // One 2-million-character line of zero-width spaces: shown in full it
-        // would be 12 million characters on one line, which froze the dialog
-        // for well over a minute. Capped, it opens at once and says what's
-        // left out; the summary still counts all of it.
+        // would be 12 million characters on one row, which froze the dialog
+        // for well over a minute. Capped and folded, it opens at once and says
+        // what's left out; the summary still counts all of it.
         const QString text = QString(2'000'000, QChar(0x200b)) + QLatin1Char('\n');
         PasteConfirmDialog::Context ctx;
+        QElapsedTimer t;
+        t.start();
         PasteConfirmDialog d(text, ctx);
+        d.show();
+        QCoreApplication::processEvents();
+        qInfo("2M zero-width characters on one line: %lld ms", t.elapsed());
         const QString shown = child<QPlainTextEdit>(&d, "pastePreview")->toPlainText();
         QVERIFY(shown.size() < PasteConfirmDialog::kMaxShown + 100);
         QVERIFY(shown.startsWith(QStringLiteral("\\u200b\\u200b")));
-        const qsizetype visibleChars = PasteConfirmDialog::kMaxShown / 6; // whole "​" escapes
-        const qsizetype hidden = text.size() - visibleChars;
-        QVERIFY2(shown.endsWith(QStringLiteral("… %1 more character(s) not shown").arg(hidden)),
+        const PasteInfo::Shown expect =
+            PasteInfo::visualizeForView(text, PasteConfirmDialog::kMaxShown, PasteConfirmDialog::kMaxLine);
+        QVERIFY(expect.chars > PasteConfirmDialog::kMaxShown / 7);
+        QVERIFY(expect.folds > 0);
+        // No shown row is much longer than kMaxLine (an escape may run over).
+        for (const QString &row : shown.split(QLatin1Char('\n'))) {
+            QVERIFY(row.size() <= PasteConfirmDialog::kMaxLine + 10);
+        }
+        const qsizetype hidden = text.size() - expect.chars;
+        QVERIFY2(shown.endsWith(QChar(0x2026) + QStringLiteral(" %1 more character(s) not shown").arg(hidden)),
                  qPrintable(shown.right(80)));
         const QString warn = child<QLabel>(&d, "pasteTruncated")->text();
         QVERIFY2(warn.contains(QStringLiteral("last %1 of %2 characters").arg(hidden).arg(text.size())), qPrintable(warn));
         QVERIFY(warn.contains(QStringLiteral("all of them will be pasted")));
         QVERIFY(child<QLabel>(&d, "pasteSummary")->text().contains(QStringLiteral("%1 characters").arg(text.size())));
-        QVERIFY(child<QLabel>(&d, "pasteNotes")->text().contains(QStringLiteral("%1 invisible").arg(text.size() - 1)));
+        const QString notes = child<QLabel>(&d, "pasteNotes")->text();
+        QVERIFY(notes.contains(QStringLiteral("%1 invisible").arg(text.size() - 1)));
+        QVERIFY2(notes.contains(QStringLiteral("Lines longer than %1 characters continue on the next row after a highlighted ")
+                                    .arg(PasteConfirmDialog::kMaxLine)
+                                + QChar(0x21aa)),
+                 qPrintable(notes));
 
-        // Right at the limit: everything shown, no warning.
-        const QString fits = QString(PasteConfirmDialog::kMaxShown - 1, QLatin1Char('x')) + QLatin1Char('\n');
+        // Right at the limit, in short lines: everything shown, no warning, no folds.
+        QString fits;
+        while (fits.size() < PasteConfirmDialog::kMaxShown - 80) {
+            fits += QString(79, QLatin1Char('x')) + QLatin1Char('\n');
+        }
+        fits += QString(PasteConfirmDialog::kMaxShown - fits.size() - 1, QLatin1Char('y')) + QLatin1Char('\n');
+        QCOMPARE(fits.size(), PasteConfirmDialog::kMaxShown);
         PasteConfirmDialog e(fits, ctx);
         QCOMPARE(child<QPlainTextEdit>(&e, "pastePreview")->toPlainText(), fits);
         QVERIFY(!e.findChild<QLabel *>(QStringLiteral("pasteTruncated")));
+        QVERIFY(!child<QLabel>(&e, "pasteNotes")->text().contains(QStringLiteral("continue on the next row")));
     }
-
     void cancelIsTheDefaultAndEnterEscapeCancel()
     {
         MainWindow w(idle(), {});
