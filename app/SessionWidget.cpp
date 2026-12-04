@@ -212,6 +212,16 @@ SessionWidget::SessionWidget(const LaunchRequest &request, const QStringList &or
     connect(m_view, &TerminalView::gridSizeChanged, m_pty, &Pty::resize);
     connect(m_view, &TerminalView::gridSizeChanged, this, [this](int, int cols) { m_log->setColumns(cols); });
     m_view->setPasteGuard([this](const QString &t) { return confirmPaste(t); });
+    connect(m_view, &TerminalView::pasteRefused, this, [this](qsizetype chars) {
+        QMessageBox box(QMessageBox::Warning, QStringLiteral("Paste too large"),
+                        QStringLiteral("Nothing was pasted: the text is %1 characters, and the limit is %2.")
+                            .arg(chars)
+                            .arg(PasteInfo::kMaxPasteChars),
+                        QMessageBox::Ok, this);
+        box.setObjectName(QStringLiteral("pasteTooLarge"));
+        box.exec();
+        m_view->setFocus();
+    });
     connect(m_term, &Terminal::titleChanged, this, &SessionWidget::titleChanged);
     // At most one beep per kBellIntervalMs: a program printing BEL in a loop
     // must not flood the desktop's sound/notification system.

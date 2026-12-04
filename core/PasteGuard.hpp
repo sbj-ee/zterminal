@@ -13,6 +13,14 @@ struct PasteInfo {
     int invisibleChars = 0;      // zero-width, bidi, separators, fillers, selectors, tags (sent as-is)
     qsizetype chars = 0;         // characters (Unicode code points) in the text
     qsizetype bytes = 0;         // UTF-8 bytes that would be sent
+    // Longest paste accepted, in characters (Unicode code points, so an emoji
+    // counts once, not as two UTF-16 units). A longer paste is refused on every
+    // path, single-line too: nothing is sent, and the user is told the size.
+    static constexpr qsizetype kMaxPasteChars = 65536;
+    // Code points in the text (what kMaxPasteChars counts).
+    static qsizetype codePoints(const QString &text);
+    static bool exceedsLimit(const QString &text) { return codePoints(text) > kMaxPasteChars; }
+
     // A paste with any line break needs confirming: it would run commands.
     bool needsConfirm() const { return lines > 1 || endsWithNewline; }
 

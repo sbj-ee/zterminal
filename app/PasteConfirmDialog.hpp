@@ -24,10 +24,8 @@ public:
         int lineDelayMs = 0;
         qint64 pacedMs = 0;
     };
-    // Most UTF-16 units of visualized text the view shows; a longer paste is
-    // shown up to here, with a warning. Rows are folded at kMaxLine, so this
-    // only bounds memory and setup time (about 0.2 s at the limit).
-    static constexpr qsizetype kMaxShown = 1024 * 1024;
+    // The whole paste is always shown: pastes over PasteInfo::kMaxPasteChars
+    // are refused before this dialog.
     // Longest row shown before it continues on the next after a marked U+21AA:
     // a text view takes ~1 ms per thousand characters per row it lays out, and
     // seconds for a long row mixing fonts (letters and control symbols).

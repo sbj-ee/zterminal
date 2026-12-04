@@ -1,5 +1,7 @@
 #include "TerminalView.hpp"
 
+#include "PasteGuard.hpp"
+
 #include "Terminal.hpp"
 
 #include <QApplication>
@@ -889,6 +891,12 @@ void TerminalView::copyOnSelect()
 void TerminalView::pasteText(const QString &text)
 {
     if (text.isEmpty()) {
+        return;
+    }
+    // The size limit comes first, on every path and for one line too, before
+    // the multi-line confirmation and whatever its setting says.
+    if (PasteInfo::exceedsLimit(text)) {
+        emit pasteRefused(PasteInfo::codePoints(text));
         return;
     }
     if (m_pasteGuard && !m_pasteGuard(text)) {

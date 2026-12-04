@@ -63,36 +63,14 @@ private:
     QTextCharFormat m_fmt;
 };
 
-// The line ends (CRLF counted once) in the part past the display cap: a
-// command there would run without having been seen, so say so.
-QString hiddenLineBreaksNote(const QString &text, qsizetype shownChars)
-{
-    const auto ucs4 = text.toUcs4();
-    qsizetype breaks = 0;
-    for (qsizetype i = shownChars; i < ucs4.size(); ++i) {
-        if (ucs4.at(i) == U'\n' || ucs4.at(i) == U'\r') {
-            ++breaks;
-            if (ucs4.at(i) == U'\r' && i + 1 < ucs4.size() && ucs4.at(i + 1) == U'\n') {
-                ++i;
-            }
-        }
-    }
-    return breaks == 0 ? QString()
-                       : QStringLiteral(" The part not shown contains %1 line break(s): commands in it would run "
-                                        "unseen. Cancel unless you trust the source.")
-                             .arg(breaks);
-}
-
 } // namespace
 
 PasteConfirmDialog::PasteConfirmDialog(const QString &text, const Context &ctx, QWidget *parent)
     : QDialog(parent)
 {
     const PasteInfo info = PasteInfo::analyze(text);
-    // Shown in full up to kMaxShown, rows folded at kMaxLine (see the header).
-    // The counts and notes above the view still cover all of it.
-    PasteInfo::Shown shown = PasteInfo::visualizeForView(text, kMaxShown, kMaxLine);
-    const qsizetype hiddenChars = info.chars - shown.chars;
+    // Shown in full (pastes are at most kMaxPasteChars), rows folded at kMaxLine.
+    PasteInfo::Shown shown = PasteInfo::visualizeForView(text, -1, kMaxLine);
     setObjectName(QStringLiteral("pasteConfirmDialog"));
     setWindowTitle(QStringLiteral("Confirm paste"));
     auto *layout = new QVBoxLayout(this);
@@ -152,32 +130,14 @@ PasteConfirmDialog::PasteConfirmDialog(const QString &text, const Context &ctx, 
         n->setWordWrap(true);
         layout->addWidget(n);
     }
-    if (hiddenChars > 0) {
-        auto *t = new QLabel(QStringLiteral("Too long to show in full: the last %1 of %2 characters are not "
-                                            "shown below, but all of them will be pasted.")
-                                 .arg(hiddenChars)
-                                 .arg(info.chars)
-                             + hiddenLineBreaksNote(text, shown.chars));
-        t->setObjectName(QStringLiteral("pasteTruncated"));
-        t->setWordWrap(true);
-        QFont f = t->font();
-        f.setBold(true);
-        t->setFont(f);
-        layout->addWidget(t);
-    }
 
     auto *preview = new QPlainTextEdit;
     preview->setObjectName(QStringLiteral("pastePreview"));
     preview->setReadOnly(true);
     preview->setLineWrapMode(QPlainTextEdit::NoWrap);
     preview->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    // All of it up to kMaxShown, not a cut-down preview; past that, the note
-    // above and the marker line here say how much was left out.
-    preview->setPlainText(hiddenChars > 0
-                              ? shown.text + QStringLiteral("\n%1 %2 more character(s) not shown")
-                                                 .arg(QChar(0x2026))
-                                                 .arg(hiddenChars)
-                              : shown.text);
+    // All of it, nothing left out.
+    preview->setPlainText(shown.text);
     if (!shown.marks.isEmpty()) {
         QColor tint = palette().color(QPalette::Highlight);
         tint.setAlpha(90);

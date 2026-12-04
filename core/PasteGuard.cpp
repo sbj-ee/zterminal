@@ -73,6 +73,18 @@ bool appendVisible(QString &out, char32_t u)
 
 } // namespace
 
+qsizetype PasteInfo::codePoints(const QString &text)
+{
+    qsizetype n = text.size();
+    for (qsizetype i = 0; i + 1 < text.size(); ++i) {
+        if (text.at(i).isHighSurrogate() && text.at(i + 1).isLowSurrogate()) {
+            --n; // a pair is one character
+            ++i;
+        }
+    }
+    return n;
+}
+
 bool PasteInfo::hasLineBreak(const QString &text)
 {
     return text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r'));
