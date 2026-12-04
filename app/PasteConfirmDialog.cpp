@@ -28,6 +28,13 @@ PasteConfirmDialog::PasteConfirmDialog(const QString &text, const Context &ctx, 
     : QDialog(parent)
 {
     const PasteInfo info = PasteInfo::analyze(text);
+    // Shown in full up to a limit. A text view lays out one long line at about
+    // 1 ms per thousand characters, so a multi-megabyte paste with no line
+    // breaks (or made of escaped characters) froze the UI for seconds to
+    // minutes. The counts and notes above the view still cover all of it.
+    qsizetype shownChars = 0;
+    const QString shown = PasteInfo::visualize(text, kMaxShown, &shownChars);
+    const qsizetype hiddenChars = info.chars - shownChars;
     setObjectName(QStringLiteral("pasteConfirmDialog"));
     setWindowTitle(QStringLiteral("Confirm paste"));
     auto *layout = new QVBoxLayout(this);
@@ -62,7 +69,7 @@ PasteConfirmDialog::PasteConfirmDialog(const QString &text, const Context &ctx, 
     }
     if (info.invisibleChars > 0) {
         notes << QStringLiteral("Contains %1 invisible formatting character(s) (zero-width, direction or "
-                                "separator), shown as \\uNNNN.")
+                                "separator, filler, variation selector or tag), shown as \\uNNNN.")
                      .arg(info.invisibleChars);
     }
     if (!notes.isEmpty()) {
@@ -71,14 +78,28 @@ PasteConfirmDialog::PasteConfirmDialog(const QString &text, const Context &ctx, 
         n->setWordWrap(true);
         layout->addWidget(n);
     }
+    if (hiddenChars > 0) {
+        auto *t = new QLabel(QStringLiteral("Too long to show in full: the last %1 of %2 characters are not "
+                                            "shown below, but all of them will be pasted.")
+                                 .arg(hiddenChars)
+                                 .arg(info.chars));
+        t->setObjectName(QStringLiteral("pasteTruncated"));
+        t->setWordWrap(true);
+        QFont f = t->font();
+        f.setBold(true);
+        t->setFont(f);
+        layout->addWidget(t);
+    }
 
     auto *preview = new QPlainTextEdit;
     preview->setObjectName(QStringLiteral("pastePreview"));
     preview->setReadOnly(true);
     preview->setLineWrapMode(QPlainTextEdit::NoWrap);
     preview->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    // All of it, not a cut-down preview: nothing may hide past the visible part.
-    preview->setPlainText(PasteInfo::visualize(text));
+    // All of it up to kMaxShown, not a cut-down preview; past that, the note
+    // above and the marker line here say how much was left out.
+    preview->setPlainText(
+        hiddenChars > 0 ? shown + QStringLiteral("\n\u2026 %1 more character(s) not shown").arg(hiddenChars) : shown);
     preview->setMinimumSize(520, 200);
     layout->addWidget(preview, 1);
 

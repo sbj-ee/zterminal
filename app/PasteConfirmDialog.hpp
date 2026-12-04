@@ -24,6 +24,10 @@ public:
         int lineDelayMs = 0;
         qint64 pacedMs = 0;
     };
+    // Most UTF-16 units of visualized text the view shows (about 0.25 s to lay
+    // out as a single line); a longer paste is shown up to here, with a warning.
+    static constexpr qsizetype kMaxShown = 256 * 1024;
+
     PasteConfirmDialog(const QString &text, const Context &ctx, QWidget *parent = nullptr);
     bool dontAskAgain() const;
 

@@ -9,6 +9,7 @@
 #include "MouseSettings.hpp"
 #include "CommandLine.hpp"
 #include "MainWindow.hpp"
+#include "PasteConfirmDialog.hpp"
 #include "PreferencesDialog.hpp"
 #include "Terminal.hpp"
 #include "TerminalView.hpp"
@@ -333,6 +334,35 @@ private slots:
         QVERIFY(seen.preview.endsWith(QStringLiteral("last\u241b[0m")));
         QVERIFY(!seen.preview.contains(QLatin1Char('\x1b')));
         QVERIFY(!seen.preview.contains(QLatin1Char('\t')));
+    }
+
+    void longPasteIsCappedNotFrozen()
+    {
+        // One 2-million-character line of zero-width spaces: shown in full it
+        // would be 12 million characters on one line, which froze the dialog
+        // for well over a minute. Capped, it opens at once and says what's
+        // left out; the summary still counts all of it.
+        const QString text = QString(2'000'000, QChar(0x200b)) + QLatin1Char('\n');
+        PasteConfirmDialog::Context ctx;
+        PasteConfirmDialog d(text, ctx);
+        const QString shown = child<QPlainTextEdit>(&d, "pastePreview")->toPlainText();
+        QVERIFY(shown.size() < PasteConfirmDialog::kMaxShown + 100);
+        QVERIFY(shown.startsWith(QStringLiteral("\\u200b\\u200b")));
+        const qsizetype visibleChars = PasteConfirmDialog::kMaxShown / 6; // whole "​" escapes
+        const qsizetype hidden = text.size() - visibleChars;
+        QVERIFY2(shown.endsWith(QStringLiteral("… %1 more character(s) not shown").arg(hidden)),
+                 qPrintable(shown.right(80)));
+        const QString warn = child<QLabel>(&d, "pasteTruncated")->text();
+        QVERIFY2(warn.contains(QStringLiteral("last %1 of %2 characters").arg(hidden).arg(text.size())), qPrintable(warn));
+        QVERIFY(warn.contains(QStringLiteral("all of them will be pasted")));
+        QVERIFY(child<QLabel>(&d, "pasteSummary")->text().contains(QStringLiteral("%1 characters").arg(text.size())));
+        QVERIFY(child<QLabel>(&d, "pasteNotes")->text().contains(QStringLiteral("%1 invisible").arg(text.size() - 1)));
+
+        // Right at the limit: everything shown, no warning.
+        const QString fits = QString(PasteConfirmDialog::kMaxShown - 1, QLatin1Char('x')) + QLatin1Char('\n');
+        PasteConfirmDialog e(fits, ctx);
+        QCOMPARE(child<QPlainTextEdit>(&e, "pastePreview")->toPlainText(), fits);
+        QVERIFY(!e.findChild<QLabel *>(QStringLiteral("pasteTruncated")));
     }
 
     void cancelIsTheDefaultAndEnterEscapeCancel()

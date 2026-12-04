@@ -393,10 +393,15 @@ first (**Paste N lines?**, with the line and character counts). Every way of
 pasting goes through the same check: Edit → Paste (Ctrl+Shift+V, ⌘V on macOS),
 Edit → Paste Primary (Shift+Insert), the Ctrl+right-click menu, right-click and
 middle-click. The dialog shows the exact text to be pasted in a scrollable,
-read-only monospace view, never cut short; tab shows as ␉, carriage return as
+read-only monospace view; tab shows as ␉, carriage return as
 ␍, ESC as ␛, other C0 controls and DEL as their Control Pictures symbol, C1
-controls as `\xNN`, and zero-width or direction-changing characters as
-`\uNNNN`, while line breaks stay real line breaks. **Cancel** is the default
+controls as `\xNN`, and invisible characters (zero-width, direction-changing,
+fillers, variation selectors, and the tag characters U+E0000–E007F that can hide
+a whole ASCII message) as `\uNNNN` or `\UNNNNNNNN`, while line breaks stay real
+line breaks. A paste too long to lay out quickly (over 256K characters as shown)
+is shown up to that point, with a bold warning saying how many characters are
+left out and that all of them will still be pasted; the counts cover the whole
+text. **Cancel** is the default
 button and has the focus, Escape cancels, and Enter never pastes; **Paste**
 (Alt+P on Linux) needs a click, or Space or Enter while it has the focus. Single-line
 pastes go straight through. The setting **Confirm before pasting multiple

@@ -16,20 +16,41 @@ bool isControl(char32_t u)
 }
 
 // Characters that paste as-is but can't be seen: zero-width and directional
-// marks (Trojan Source style tricks), line and paragraph separators, BOM.
+// marks (Trojan Source style tricks), line and paragraph separators, BOM,
+// fillers that render as blank, variation selectors, and the Unicode tag
+// characters (U+E0000-E007F), which can spell out a whole hidden ASCII message
+// ("ASCII smuggling") behind an innocent-looking line.
 bool isInvisible(char32_t u)
 {
-    return u == 0x00ad || u == 0x061c || (u >= 0x200b && u <= 0x200f) || u == 0x2028 || u == 0x2029
-        || (u >= 0x202a && u <= 0x202e) || (u >= 0x2060 && u <= 0x2064) || (u >= 0x2066 && u <= 0x206f)
-        || u == 0xfeff;
+    if (u < 0x00ad) {
+        return false; // fast path: ASCII and Latin-1 up to the soft hyphen
+    }
+    return u == 0x00ad                      // soft hyphen
+        || u == 0x034f                      // combining grapheme joiner
+        || u == 0x061c                      // Arabic letter mark
+        || u == 0x115f || u == 0x1160       // Hangul choseong/jungseong fillers
+        || u == 0x17b4 || u == 0x17b5       // Khmer inherent vowels
+        || (u >= 0x180b && u <= 0x180f)     // Mongolian variation selectors, vowel separator
+        || (u >= 0x200b && u <= 0x200f)     // zero-width space/joiners, LRM, RLM
+        || u == 0x2028 || u == 0x2029       // line and paragraph separators
+        || (u >= 0x202a && u <= 0x202e)     // bidi embeddings and overrides
+        || (u >= 0x2060 && u <= 0x206f)     // word joiner, invisible operators, bidi isolates
+        || u == 0x3164 || u == 0xffa0       // Hangul fillers
+        || (u >= 0xfe00 && u <= 0xfe0f)     // variation selectors
+        || u == 0xfeff                      // BOM / zero-width no-break space
+        || (u >= 0xfff9 && u <= 0xfffb)     // interlinear annotation controls
+        || (u >= 0x1d173 && u <= 0x1d17a)   // musical symbol format characters
+        || (u >= 0xe0000 && u <= 0xe007f)   // tag characters
+        || (u >= 0xe0100 && u <= 0xe01ef);  // variation selectors supplement
 }
 
-// One character, shown so it can't move the cursor or hide text: ESC -> ␛ etc.
-// (Control Pictures block), C1 -> \xNN, invisible ones -> \uNNNN. (Not via
-// QString::fromUcs4: its converter swallows a lone BOM.)
-QString visible(char32_t u)
+// Append one character, shown so it can't move the cursor or hide text: ESC ->
+// ␛ etc. (Control Pictures block), C1 -> \xNN, invisible ones -> \uNNNN or,
+// beyond the BMP, \UNNNNNNNN. Appends in place: one allocation per character
+// made a multi-megabyte paste slow. (Not via QString::fromUcs4: its converter
+// swallows a lone BOM.)
+void appendVisible(QString &out, char32_t u)
 {
-    QString out;
     if (u < 0x20) {
         out += QChar(0x2400 + static_cast<char16_t>(u));
     } else if (u == 0x7f) {
@@ -37,21 +58,21 @@ QString visible(char32_t u)
     } else if (u >= 0x80 && u < 0xa0) {
         out += QStringLiteral("\\x%1").arg(static_cast<uint>(u), 2, 16, QLatin1Char('0'));
     } else if (isInvisible(u)) {
-        out += QStringLiteral("\\u%1").arg(static_cast<uint>(u), 4, 16, QLatin1Char('0'));
+        out += u <= 0xffff ? QStringLiteral("\\u%1").arg(static_cast<uint>(u), 4, 16, QLatin1Char('0'))
+                           : QStringLiteral("\\U%1").arg(static_cast<uint>(u), 8, 16, QLatin1Char('0'));
     } else if (QChar::requiresSurrogates(u)) {
         out += QChar(QChar::highSurrogate(u));
         out += QChar(QChar::lowSurrogate(u));
     } else {
         out += QChar(static_cast<char16_t>(u));
     }
-    return out;
 }
 
 QString visible(const QString &line)
 {
     QString out;
     for (const char32_t u : line.toUcs4()) {
-        out += visible(u);
+        appendVisible(out, u);
     }
     return out;
 }
@@ -65,25 +86,44 @@ bool PasteInfo::hasLineBreak(const QString &text)
 
 QString PasteInfo::visualize(const QString &text)
 {
+    return visualize(text, -1, nullptr);
+}
+
+QString PasteInfo::visualize(const QString &text, qsizetype maxShown, qsizetype *shownChars)
+{
     QString out;
-    out.reserve(text.size() + 16);
-    const QList<char32_t> ucs4 = [&] {
-        const auto v = text.toUcs4();
-        return QList<char32_t>(v.begin(), v.end());
-    }();
-    for (qsizetype i = 0; i < ucs4.size(); ++i) {
+    out.reserve(maxShown >= 0 ? std::min(text.size() + 16, maxShown) : text.size() + 16);
+    const auto ucs4 = text.toUcs4();
+    const qsizetype n = ucs4.size();
+    qsizetype i = 0;
+    for (; i < n; ++i) {
+        // Stop before a character would take the output past the limit, so an
+        // escape like ‮ is never shown cut in half.
+        if (maxShown >= 0 && out.size() >= maxShown) {
+            break;
+        }
+        const qsizetype before = out.size();
+        const qsizetype first = i; // a CRLF consumes two
         const char32_t u = ucs4.at(i);
         if (u == U'\n') {
             out += QLatin1Char('\n');
         } else if (u == U'\r') {
             out += QChar(0x240d); // \r\n is one line end, shown as ␍ then the break
             out += QLatin1Char('\n');
-            if (i + 1 < ucs4.size() && ucs4.at(i + 1) == U'\n') {
+            if (i + 1 < n && ucs4.at(i + 1) == U'\n') {
                 ++i;
             }
         } else {
-            out += visible(u);
+            appendVisible(out, u);
         }
+        if (maxShown >= 0 && out.size() > maxShown) {
+            out.truncate(before); // this character didn't fit: leave it out whole
+            i = first;
+            break;
+        }
+    }
+    if (shownChars) {
+        *shownChars = i;
     }
     return out;
 }

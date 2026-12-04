@@ -144,6 +144,57 @@ private slots:
         QCOMPARE(ctl.invisibleChars, 2);
     }
 
+    void visualizeShowsSmugglingCharacters()
+    {
+        // Tag characters spell hidden ASCII ("rm" here) after a harmless line;
+        // beyond the BMP they show as \UNNNNNNNN.
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("ls\U000E0072\U000E006D\n")),
+                 QStringLiteral("ls\\U000e0072\\U000e006d\n"));
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("a\U000E0001\U000E007Fb")),
+                 QStringLiteral("a\\U000e0001\\U000e007fb"));
+        // Variation selectors (BMP and supplement), Hangul fillers, Mongolian
+        // vowel separator, combining grapheme joiner, interlinear annotation.
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("a︀️\U000E0100\U000E01EFb")),
+                 QStringLiteral("a\\ufe00\\ufe0f\\U000e0100\\U000e01efb"));
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("ㅤﾠᅟᅠ᠎͏￹")),
+                 QStringLiteral("\\u3164\\uffa0\\u115f\\u1160\\u180e\\u034f\\ufff9"));
+        // Neighbours of those ranges are ordinary text and left alone.
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("﷿︐\U000E0080\U000E01F0")),
+                 QStringLiteral("﷿︐\U000E0080\U000E01F0"));
+        const PasteInfo i = PasteInfo::analyze(QStringLiteral("ls\U000E0072\U000E006D️ㅤ\n"));
+        QCOMPARE(i.invisibleChars, 4);
+        QCOMPARE(i.controlChars, 0);
+    }
+
+    void visualizeWithALimit()
+    {
+        qsizetype shown = -1;
+        // No limit: everything, and the count says so.
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("abc​def"), -1, &shown), QStringLiteral("abc\\u200bdef"));
+        QCOMPARE(shown, qsizetype(7));
+        // An escape that doesn't fit is left out whole, never cut in half.
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("abc​def"), 4, &shown), QStringLiteral("abc"));
+        QCOMPARE(shown, qsizetype(3));
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("abc​def"), 9, &shown), QStringLiteral("abc\\u200b"));
+        QCOMPARE(shown, qsizetype(4));
+        // CRLF is shown as one unit (two characters of the text) or not at all.
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("ab\r\ncd"), 3, &shown), QStringLiteral("ab"));
+        QCOMPARE(shown, qsizetype(2));
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("ab\r\ncd"), 4, &shown), QStringLiteral("ab␍\n"));
+        QCOMPARE(shown, qsizetype(4));
+        // A surrogate pair isn't split.
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("a\U0001F600b"), 2, &shown), QStringLiteral("a"));
+        QCOMPARE(shown, qsizetype(1));
+        QCOMPARE(PasteInfo::visualize(QStringLiteral("abc"), 0, &shown), QString());
+        QCOMPARE(shown, qsizetype(0));
+        // The output never passes the limit, however the text is made up.
+        const QString zw(100000, QChar(0x200b));
+        const QString cut = PasteInfo::visualize(zw, 1000, &shown);
+        QVERIFY(cut.size() <= 1000);
+        QCOMPARE(cut.size(), qsizetype(996)); // 166 whole "​" escapes
+        QCOMPARE(shown, qsizetype(166));
+    }
+
     void pacedTime()
     {
         QCOMPARE(PasteInfo::pacedMilliseconds("ab\rcd\r", 10, 100), qint64(10 + 10 + 100 + 10 + 10 + 100));

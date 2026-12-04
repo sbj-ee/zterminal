@@ -9,7 +9,7 @@ struct PasteInfo {
     int lines = 0;               // lines of text (a final newline doesn't add one)
     bool endsWithNewline = false; // the last line would run too
     int controlChars = 0;        // C0/C1 controls other than TAB/CR/LF, and DEL
-    int invisibleChars = 0;      // zero-width, bidi and line/paragraph separators (sent as-is)
+    int invisibleChars = 0;      // zero-width, bidi, separators, fillers, selectors, tags (sent as-is)
     qsizetype chars = 0;         // characters (Unicode code points) in the text
     qsizetype bytes = 0;         // UTF-8 bytes that would be sent
     QString preview;             // first lines, controls made visible, long lines cut
@@ -23,11 +23,17 @@ struct PasteInfo {
     // Every character of the text, none left out, with the ones that hide
     // or move things made visible: TAB as U+2409, CR as U+240D, ESC as U+241B and
     // the other C0 controls and DEL as Control Pictures, C1 controls as "\xNN"
-    // text, and zero-width, bidirectional and U+2028/2029 characters as
-    // "\uNNNN" text.
+    // text, and invisible characters (zero-width, bidirectional, U+2028/2029,
+    // fillers, variation selectors, tag characters) as "\uNNNN" text, or
+    // "\UNNNNNNNN" beyond the BMP.
     // Line breaks stay real line breaks (CR, CRLF and LF each end a line), so
     // the lines read as they will run. For display only: never paste this.
     static QString visualize(const QString &text);
+    // The same, stopping before the output would pass maxShown UTF-16 units
+    // (never cutting an escape in half). *shownChars, if given, gets how many
+    // code points of the text are in the output; fewer than the text has means
+    // the rest was left out. maxShown < 0 means no limit.
+    static QString visualize(const QString &text, qsizetype maxShown, qsizetype *shownChars);
 
     static PasteInfo analyze(const QString &text, int maxPreviewLines = 12, int maxLineChars = 200);
     // Rough time a paced serial send takes: charDelay after every byte, the
