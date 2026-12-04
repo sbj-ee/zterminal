@@ -136,7 +136,7 @@ PasteConfirmDialog::PasteConfirmDialog(const QString &text, const Context &ctx, 
     }
     if (info.invisibleChars > 0) {
         notes << QStringLiteral("Contains %1 invisible formatting character(s) (zero-width, direction or "
-                                "separator, filler, variation selector or tag), highlighted below as \\uNNNN. "
+                                "separator, filler, variation selector or tag), highlighted below as \\uNNNN (or \\UNNNNNNNN above U+FFFF). "
                                 "They are sent as they are.")
                      .arg(info.invisibleChars);
     }

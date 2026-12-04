@@ -8,6 +8,15 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.8.1 — 2026-12-04
+
+### Fixed
+- Paste confirmation: when a paste is too long to show in full (past about a million characters as displayed), the bold warning now also says how many line breaks the part not shown contains, since commands there would run without having been seen. Before, the header gave the total line count but nothing said a line break sat past the cap. New assertion in `tst_safepaste::longPasteIsCappedNotFrozen`.
+- The invisible-characters note in the dialog says they show as `\uNNNN` or, above U+FFFF (such as tag characters), `\UNNNNNNNN`; it named only `\uNNNN`.
+
+### Documentation
+- README: the sentence about the display cap reads clearly and mentions the line-break count. American spelling ("color") in the 1.8.0 entry and a code comment.
+
 ## 1.8.0 — 2026-12-04
 
 ### Changed

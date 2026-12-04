@@ -381,6 +381,7 @@ private slots:
         QVERIFY(notes.contains(QStringLiteral("Tabs are highlighted below as ") + QChar(0x2409)
                                + QStringLiteral(" and sent as tabs: a shell may take")));
         QVERIFY(notes.contains(QStringLiteral("1 invisible formatting character(s)")));
+        QVERIFY(notes.contains(QStringLiteral("\\uNNNN (or \\UNNNNNNNN above U+FFFF)")));
         QVERIFY(notes.contains(QStringLiteral("They are sent as they are.")));
         // With bracketed paste the shell gets the tabs as text: no completion warning.
         ctx.bracketedPaste = true;
