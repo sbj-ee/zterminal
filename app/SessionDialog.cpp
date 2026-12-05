@@ -18,6 +18,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QFileDialog>
 #include <QFontComboBox>
 #include <QFontDatabase>
@@ -26,6 +27,11 @@
 #include <QHBoxLayout>
 #include <QIntValidator>
 #include <QLabel>
+#include <QShortcut>
+#include <QMenu>
+#include <QKeySequence>
+#include <QInputDialog>
+#include <QAction>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
@@ -75,6 +81,7 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
     m_list = new QListWidget;
     m_list->setObjectName(QStringLiteral("sessionList"));
     m_list->setMinimumWidth(190);
+    m_list->setContextMenuPolicy(Qt::CustomContextMenu);
     savedLayout->addWidget(m_list, 1);
     auto *savedButtons = new QHBoxLayout;
     m_load = new QPushButton(QStringLiteral("&Load"));
@@ -356,6 +363,11 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
             openSession();
         }
     });
+    connect(m_list, &QListWidget::customContextMenuRequested, this, &SessionDialog::showListMenu);
+    auto *renameShortcut = new QShortcut(QKeySequence(Qt::Key_F2), m_list);
+    renameShortcut->setObjectName(QStringLiteral("renameSessionShortcut"));
+    renameShortcut->setContext(Qt::WidgetShortcut);
+    connect(renameShortcut, &QShortcut::activated, this, &SessionDialog::renameSelected);
     connect(m_type, &QComboBox::currentIndexChanged, this, [this]() {
         updateEnabled();
         updatePreview();
@@ -634,6 +646,175 @@ bool SessionDialog::storeSecrets(const SessionConfig &c)
         return false;
     }
     vm.touch();
+    return true;
+}
+
+
+
+void SessionDialog::fillListMenu(QMenu *menu)
+{
+    QAction *rename = menu->addAction(QStringLiteral("&Rename"));
+    rename->setObjectName(QStringLiteral("renameSession"));
+    rename->setShortcut(QKeySequence(Qt::Key_F2));
+    QAction *dup = menu->addAction(QStringLiteral("D&uplicate"));
+    dup->setObjectName(QStringLiteral("duplicateSession"));
+    QAction *del = menu->addAction(QStringLiteral("&Delete"));
+    del->setObjectName(QStringLiteral("deleteSessionMenu"));
+}
+
+void SessionDialog::showListMenu(const QPoint &pos)
+{
+    if (!m_list->itemAt(pos) && !m_list->currentItem()) {
+        return;
+    }
+    if (QListWidgetItem *under = m_list->itemAt(pos)) {
+        m_list->setCurrentItem(under);
+    }
+    if (!m_list->currentItem()) {
+        return;
+    }
+    QMenu menu(this);
+    menu.setObjectName(QStringLiteral("sessionListMenu"));
+    fillListMenu(&menu);
+    QAction *chosen = menu.exec(m_list->mapToGlobal(pos));
+    QAction *rename = menu.findChild<QAction *>(QStringLiteral("renameSession"));
+    QAction *dup = menu.findChild<QAction *>(QStringLiteral("duplicateSession"));
+    QAction *del = menu.findChild<QAction *>(QStringLiteral("deleteSessionMenu"));
+    if (chosen == rename) {
+        renameSelected();
+    } else if (chosen == dup) {
+        duplicateSelected();
+    } else if (chosen == del) {
+        deleteSelected();
+    }
+}
+
+bool SessionDialog::renameSelected()
+{
+    QListWidgetItem *item = m_list->currentItem();
+    if (!item) {
+        return false;
+    }
+    const QString oldName = item->text();
+    QInputDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("renameSession"));
+    dlg.setWindowTitle(QStringLiteral("Rename Session"));
+    dlg.setLabelText(QStringLiteral("New name for \"%1\":").arg(oldName));
+    dlg.setTextValue(oldName);
+    dlg.setInputMode(QInputDialog::TextInput);
+    dlg.setOkButtonText(QStringLiteral("&Rename"));
+    if (dlg.exec() != QDialog::Accepted) {
+        return false;
+    }
+    const QString newName = dlg.textValue().trimmed();
+    if (newName == oldName) {
+        return true;
+    }
+    if (const QString e = validateSessionName(newName); !e.isEmpty()) {
+        setError(e);
+        return false;
+    }
+    // Names are case-sensitive, like contains() and load().
+    if (m_store.contains(newName)
+        && QFileInfo(m_store.filePathFor(oldName)).canonicalFilePath()
+            != QFileInfo(m_store.filePathFor(newName)).canonicalFilePath()) {
+        setError(QStringLiteral("A session named \"%1\" already exists.").arg(newName));
+        return false;
+    }
+
+    VaultManager &vm = VaultManager::instance();
+    const QStringList previousPending = vm.exists() ? vaultbind::pendingRenames(vm.vault()) : QStringList();
+    bool vaultMoved = false;
+    if (vm.isUnlocked()) {
+        if (!vaultbind::renameSecrets(vm.vault(), oldName, newName)) {
+            setError(QStringLiteral("Can't rename \"%1\": keeping its stored password failed%2.")
+                         .arg(oldName,
+                              vm.vault().lastError().isEmpty()
+                                  ? QString()
+                                  : QStringLiteral(" (%1)").arg(vm.vault().lastError())));
+            return false;
+        }
+        vaultMoved = true;
+        vm.touch();
+    } else if (vm.exists()) {
+        // Queue first so a crash mid-rename still moves the password on the
+        // next unlock; reconcile only applies it if the file rename stuck.
+        vaultbind::queueRename(vm.vault(), oldName, newName);
+    }
+
+    QString err;
+    if (!m_store.rename(oldName, newName, &err)) {
+        if (vaultMoved) {
+            vaultbind::renameSecrets(vm.vault(), newName, oldName);
+        } else if (vm.exists() && !vm.isUnlocked()) {
+            vaultbind::writePendingRenames(vm.vault(), previousPending);
+        }
+        setError(err.isEmpty() ? QStringLiteral("Can't rename \"%1\".").arg(oldName) : err);
+        return false;
+    }
+    GroupStore::besides(m_store).renameSessionRef(oldName, newName);
+    if (m_loadedName == oldName) {
+        m_loadedName = newName;
+    }
+    if (m_name->text() == oldName) {
+        m_name->setText(newName);
+    }
+    setError({});
+    refreshList(newName);
+    return true;
+}
+
+QString uniqueCopyName(const SessionStore &store, const QString &name)
+{
+    const QString base = QStringLiteral("%1 copy").arg(name);
+    if (!store.contains(base) && validateSessionName(base).isEmpty()) {
+        return base;
+    }
+    for (int i = 2; i < 1000; ++i) {
+        const QString n = QStringLiteral("%1 copy %2").arg(name).arg(i);
+        if (!store.contains(n) && validateSessionName(n).isEmpty()) {
+            return n;
+        }
+    }
+    return {};
+}
+
+bool SessionDialog::duplicateSelected()
+{
+    QListWidgetItem *item = m_list->currentItem();
+    if (!item) {
+        return false;
+    }
+    const QString name = item->text();
+    auto src = m_store.load(name);
+    if (!src) {
+        setError(m_store.unknownSessionMessage(name));
+        return false;
+    }
+    const QString copyName = uniqueCopyName(m_store, name);
+    if (copyName.isEmpty()) {
+        setError(QStringLiteral("Can't find a free name to duplicate \"%1\".").arg(name));
+        return false;
+    }
+    SessionConfig copy = *src;
+    copy.name = copyName;
+    VaultManager &vm = VaultManager::instance();
+    const bool canCopySecret = vm.isUnlocked();
+    if (!canCopySecret) {
+        copy.useStoredPassword = false;
+    }
+    QString err;
+    if (!m_store.save(copy, &err)) {
+        setError(err);
+        return false;
+    }
+    if (canCopySecret && !vaultbind::copySecrets(vm.vault(), name, copyName)) {
+        m_store.remove(copyName);
+        setError(QStringLiteral("Can't duplicate \"%1\": copying its stored password failed.").arg(name));
+        return false;
+    }
+    setError({});
+    refreshList(copyName);
     return true;
 }
 

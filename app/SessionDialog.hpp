@@ -11,13 +11,15 @@ class QFontComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QMenu;
 class QPushButton;
 class QSpinBox;
 class QWidget;
 
 namespace zterminal {
 
-// PuTTY-style session dialog: saved sessions on the left (Load / Save / Delete / Export / Import),
+// PuTTY-style session dialog: saved sessions on the left (Load / Save / Delete / Export / Import;
+// right-click a saved session for Rename, Duplicate and Delete, F2 to rename),
 // connection settings on the right, Open starts the session in a new window.
 class SessionDialog : public QDialog
 {
@@ -37,6 +39,18 @@ public:
     bool loadSelected();
     bool saveCurrent();
     bool deleteSelected();
+    // Rename the selected saved session (a small dialog). Carries the vault
+    // password and group memberships with the name. Fails without changing
+    // the session file if the vault re-key fails.
+    bool renameSelected();
+    // Copy the selected session to a new unique name ("<name> copy", then
+    // "<name> copy 2", ...). Copies the vault password when the vault is
+    // unlocked; otherwise the copy does not claim a stored password.
+    bool duplicateSelected();
+    // Public for tests: pop the saved-session list's context menu at `pos`.
+    void showListMenu(const QPoint &pos);
+    // The three actions (Rename, Duplicate, Delete) for that menu.
+    void fillListMenu(QMenu *menu);
     // Export/import all saved sessions as JSON (no vault secrets).
     bool exportSessions();
     bool importSessions();

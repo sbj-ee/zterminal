@@ -204,6 +204,30 @@ QStringList GroupStore::removeSessionRef(const QString &session) const
     return changed;
 }
 
+
+QStringList GroupStore::renameSessionRef(const QString &oldName, const QString &newName) const
+{
+    QStringList changed;
+    if (oldName == newName || oldName.isEmpty()) {
+        return changed;
+    }
+    for (const QString &n : names()) {
+        auto g = load(n);
+        if (!g || !g->members.contains(oldName)) {
+            continue;
+        }
+        for (QString &m : g->members) {
+            if (m == oldName) {
+                m = newName;
+            }
+        }
+        if (save(*g)) {
+            changed << n;
+        }
+    }
+    return changed;
+}
+
 QString GroupStore::unknownGroupMessage(const QString &name) const
 {
     const QStringList all = names();

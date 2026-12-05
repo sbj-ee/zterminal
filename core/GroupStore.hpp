@@ -45,6 +45,9 @@ public:
     // Drops every reference to `session` from every group; returns the names
     // of the groups that changed.
     QStringList removeSessionRef(const QString &session) const;
+    // Replaces every reference to `oldName` with `newName` in every group
+    // (order and repeats kept). Returns the names of the groups that changed.
+    QStringList renameSessionRef(const QString &oldName, const QString &newName) const;
 
     // "unknown group \"x\"; saved groups: a, b" (or "no saved groups yet").
     QString unknownGroupMessage(const QString &name) const;

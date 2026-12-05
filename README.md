@@ -6,10 +6,10 @@ A PuTTY-like terminal emulator for **Linux (amd64)** and **macOS Apple Silicon**
 built with C++20, Qt 6 Widgets, and
 [libvterm](https://www.leonerd.org.uk/code/libvterm/).
 
-**1.8.1** — local shell, SSH, and serial sessions with tabs, an encrypted password
+**1.9.0** — local shell, SSH, and serial sessions with tabs, an encrypted password
 vault, session logging, safe paste, Find, keepalive/reconnect, signed in-app
 updates, and brand colour themes with a theme editor. The version is shown in
-the window title (`zterminal 1.8.1 — <session>`), in Help → About and by
+the window title (`zterminal 1.9.0 — <session>`), in Help → About and by
 `zterminal --version`. Release history: [CHANGELOG.md](CHANGELOG.md). Design
 notes: [docs/PLAN.md](docs/PLAN.md). Build and release specification:
 [SPEC.md](SPEC.md).
@@ -64,6 +64,9 @@ SSH itself.
   plus F11 and Shift+Insert, so plain Ctrl+C / Ctrl+W and the F-keys still reach
   the program. On macOS, ⌘C and ⌘V copy and paste as well.
 - **Saved sessions** (File → New / Open / Save Session): local, SSH, or serial.
+  Right-click a saved session in the Sessions dialog to **Rename**, **Duplicate**,
+  or **Delete** it (F2 also renames). Rename carries the stored vault password
+  and group memberships with the new name.
   Session INI files never store passwords. **Export / Import Sessions**
   (File menu or the session dialog) writes re-importable JSON
   (`format: zterminal-sessions`); vault passwords are never included — only a
@@ -429,7 +432,7 @@ or tab title.
 
 ## Status and known gaps
 
-Current release: **1.8.1** (tag `v1.8.1`). 1.7.5 (documentation only) was never tagged; its changes shipped in 1.7.6. 1.6.6–1.7.1 were never released
+Current release: **1.9.0** (tag `v1.9.0`). 1.7.5 (documentation only) was never tagged; its changes shipped in 1.7.6. 1.6.6–1.7.1 were never released
 separately (`v1.7.1` was tagged but its release build failed) and shipped in
 1.7.2. 1.6.3 and 1.6.4 were never tagged separately and shipped in 1.6.5. 1.5.1 (documentation only) was never tagged; its
 changes shipped in 1.6.0. What zterminal deliberately does not do (yet), from the

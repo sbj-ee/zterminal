@@ -201,6 +201,69 @@ bool SessionStore::save(const SessionConfig &s, QString *error) const
     return true;
 }
 
+
+bool SessionStore::rename(const QString &oldName, const QString &newName, QString *error) const
+{
+    auto fail = [error](const QString &m) {
+        if (error) {
+            *error = m;
+        }
+        return false;
+    };
+    if (const QString e = validateSessionName(oldName); !e.isEmpty()) {
+        return fail(e);
+    }
+    if (const QString e = validateSessionName(newName); !e.isEmpty()) {
+        return fail(e);
+    }
+    if (oldName == newName) {
+        return true;
+    }
+    auto s = load(oldName);
+    if (!s) {
+        return fail(unknownSessionMessage(oldName));
+    }
+    const QString oldPath = filePathFor(oldName);
+    const QString newPath = filePathFor(newName);
+    // Same inode: a case-only change on a case-insensitive filesystem, not a clash.
+    const bool sameFile = QFileInfo::exists(oldPath) && QFileInfo::exists(newPath)
+        && QFileInfo(oldPath).canonicalFilePath() == QFileInfo(newPath).canonicalFilePath();
+    if (!sameFile && contains(newName)) {
+        return fail(QStringLiteral("A session named \"%1\" already exists.").arg(newName));
+    }
+    s->name = newName;
+    if (sameFile) {
+        // Update the name inside the existing file, then rename the file
+        // itself (via a temporary, because "Foo.ini" -> "foo.ini" can be a
+        // no-op on a case-insensitive filesystem).
+        if (!save(*s, error)) {
+            return false;
+        }
+        if (QFileInfo(oldPath).fileName() != QFileInfo(newPath).fileName()) {
+            const QString tmp = m_dir + QStringLiteral("/.rename-tmp.ini");
+            QFile::remove(tmp);
+            if (!QFile::rename(oldPath, tmp) || !QFile::rename(tmp, newPath)) {
+                if (QFile::exists(tmp)) {
+                    QFile::rename(tmp, oldPath);
+                }
+                return fail(QStringLiteral("Can't rename \"%1\" to \"%2\".").arg(oldName, newName));
+            }
+        }
+        return true;
+    }
+    if (!save(*s, error)) {
+        return false;
+    }
+    if (QFile::exists(oldPath)
+        && QFileInfo(oldPath).canonicalFilePath() != QFileInfo(newPath).canonicalFilePath()) {
+        if (!QFile::remove(oldPath)) {
+            QFile::remove(newPath);
+            return fail(QStringLiteral("Can't rename \"%1\" to \"%2\".").arg(oldName, newName));
+        }
+    }
+    return true;
+}
+
 bool SessionStore::remove(const QString &name) const
 {
     return validateSessionName(name).isEmpty() && QFile::remove(filePathFor(name));

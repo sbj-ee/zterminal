@@ -8,6 +8,17 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.9.0 — 2026-12-05
+
+### Added
+- The Sessions dialog's Saved Sessions list has a right-click menu with **Rename**, **Duplicate** and **Delete**. F2 also starts a rename. Rename uses a small dialog, rejects empty, whitespace-only and already-used names (names are case-sensitive, like `SessionStore::contains` and `load`: "Foo" and "foo" are different sessions), and moves the session's stored vault password (and its binding) with the name. If the vault is unlocked the password is moved first, in one vault write; if that fails, the session file is left as it was. If the vault is locked, the rename is queued and applied on the next unlock, and only if the file rename clearly succeeded, so a failed re-key cannot leave a renamed session without its password. Group memberships are updated in place. **Delete** on the menu is the same confirmation and vault cleanup as the Delete button. **Duplicate** copies the session to "<name> copy" (then "<name> copy 2", …) and copies the vault password when the vault is unlocked; if the vault is locked, the copy does not claim a stored password.
+
+### Tests
+- `tst_sessions`: rename moves the INI file and the `session/name` inside it, including names with a slash; empty, whitespace-only, reserved and duplicate names are rejected.
+- `tst_groups`: `renameSessionRef` updates every group membership, including repeats.
+- `tst_vault`: `renameSecrets` / `copySecrets` move or copy keys in one write and refuse to overwrite; queued renames are applied on reconcile before pruning, skipped if the file rename did not stick, and chained queues compose.
+- `tst_sessionui` (offscreen): rename carries the vault password and group memberships, rejects empty/reserved/taken names with a clear message, moves the password on unlock when the vault was locked, the context menu has Rename, Duplicate and Delete, Duplicate copies settings (and the password when unlocked; not when locked), and Delete still confirms.
+
 ## 1.8.1 — 2026-12-04
 
 ### Changed

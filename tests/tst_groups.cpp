@@ -221,6 +221,33 @@ private slots:
         QVERIFY(!store.remove(QStringLiteral("lab")));
     }
 
+
+    void renameSessionReferences()
+    {
+        const GroupStore store(dir());
+        GroupConfig a = lab();
+        a.name = QStringLiteral("lab");
+        a.members = {QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("x")};
+        GroupConfig b = lab();
+        b.name = QStringLiteral("edge");
+        b.members = {QStringLiteral("y"), QStringLiteral("z")};
+        GroupConfig c = lab();
+        c.name = QStringLiteral("other");
+        c.members = {QStringLiteral("z")};
+        for (const GroupConfig &g : {a, b, c}) {
+            QVERIFY(store.save(g));
+        }
+        QCOMPARE(store.renameSessionRef(QStringLiteral("y"), QStringLiteral("core")),
+                 (QStringList{QStringLiteral("edge"), QStringLiteral("lab")}));
+        QCOMPARE(store.load(QStringLiteral("lab"))->members,
+                 (QStringList{QStringLiteral("x"), QStringLiteral("core"), QStringLiteral("x")}));
+        QCOMPARE(store.load(QStringLiteral("edge"))->members,
+                 (QStringList{QStringLiteral("core"), QStringLiteral("z")}));
+        QCOMPARE(store.load(QStringLiteral("other"))->members, QStringList{QStringLiteral("z")});
+        QVERIFY(store.renameSessionRef(QStringLiteral("y"), QStringLiteral("core")).isEmpty());
+        QVERIFY(store.renameSessionRef(QStringLiteral("core"), QStringLiteral("core")).isEmpty());
+    }
+
     void namesSortCaseInsensitively()
     {
         const GroupStore store(dir());
