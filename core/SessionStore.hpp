@@ -34,6 +34,16 @@ public:
     // returns false and sets *error.
     bool save(const SessionConfig &s, QString *error = nullptr) const;
     bool remove(const QString &name) const;
+    // Renames a saved session (the INI file and the session/name inside it).
+    // Names are case-sensitive, matching contains() and load() (exact path).
+    // "Foo" and "foo" are different sessions. On a case-insensitive filesystem
+    // a case-only change of the same session is still allowed (the same file
+    // is renamed). Rejects an empty or invalid name (validateSessionName) and
+    // a name already taken by another session. The old file is left in place
+    // until the new one is written; if the new write fails, nothing changes.
+    // If removing the old file then fails, the new file is removed so the
+    // store is not left with two copies. Returns false and sets *error.
+    bool rename(const QString &oldName, const QString &newName, QString *error = nullptr) const;
 
     // "unknown session \"x\"; saved sessions: a, b" (or "no saved sessions yet").
     QString unknownSessionMessage(const QString &name) const;

@@ -42,6 +42,14 @@ bool storeSecret(Vault &vault, const SessionConfig &s, SecureBuffer secret);
 bool rebind(Vault &vault, const SessionConfig &s);
 // Remove the session's secret and binding (both kinds of key for `name`).
 bool forget(Vault &vault, const QString &sessionName);
+// Move ssh-password/, serial-password/ and their bindings from oldName to
+// newName in one vault write. Does nothing (and succeeds) when there is no
+// secret. Fails without changing anything if a secret already exists under
+// the new name (never overwrites).
+bool renameSecrets(Vault &vault, const QString &oldName, const QString &newName);
+// Copy those keys from oldName to newName (for Duplicate). Same no-overwrite
+// rule. Succeeds with nothing to copy.
+bool copySecrets(Vault &vault, const QString &oldName, const QString &newName);
 
 // Deletions requested while the vault was locked (a deleted session's secret
 // must not outlive it): "<vault path>.pending-deletions", one
@@ -50,8 +58,21 @@ QString pendingDeletionsPath(const Vault &vault);
 void queueDeletion(const Vault &vault, const SessionConfig &deleted);
 QStringList pendingDeletions(const Vault &vault); // raw lines (tests)
 
+// Renames requested while the vault was locked: "<vault path>.pending-renames",
+// one "oldName\tnewName\t<binding of the renamed session>" per line, in the
+// order made. Applied on unlock after queued deletions and before pruning.
+// A key moves only if the new session exists and the key is bound to the
+// queued target, so a session that reused the old name keeps its password.
+// `renamed` is the session's config under its new name.
+QString pendingRenamesPath(const Vault &vault);
+void queueRename(const Vault &vault, const QString &oldName, const SessionConfig &renamed);
+QStringList pendingRenames(const Vault &vault); // raw lines (tests)
+// Replace the pending-renames file with `lines` (empty clears it).
+void writePendingRenames(const Vault &vault, const QStringList &lines);
+
 struct ReconcileResult {
     QStringList deleted;  // queued deletions carried out
+    QStringList renamed;  // secret keys (old names) moved for a queued rename
     QStringList pruned;   // secrets (or bindings) with no matching session
     QStringList migrated; // unbound secrets bound to their session's current target
     bool ok = true;
@@ -61,9 +82,11 @@ struct ReconcileResult {
 //   1. carry out queued deletions (only if the secret is still bound to the
 //      deleted session's target, so a password stored meanwhile for a new
 //      session of the same name survives), then clear the queue;
-//   2. prune secrets whose session no longer exists (or has the wrong type),
+//   2. carry out queued renames in order (see queueRename; a line that
+//      can't apply is dropped, never blocks later unlocks), then clear them;
+//   3. prune secrets whose session no longer exists (or has the wrong type),
 //      and bindings without a secret;
-//   3. migrate: bind each still-unbound secret (stored by zterminal <= 1.0.x)
+//   4. migrate: bind each still-unbound secret (stored by zterminal <= 1.0.x)
 //      to its session's current target.
 ReconcileResult reconcile(Vault &vault, const SessionStore &store);
 

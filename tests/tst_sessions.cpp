@@ -157,6 +157,61 @@ private slots:
                  QStringLiteral("unknown session \"x\"; saved sessions: Alpha, beta"));
     }
 
+
+    void renameMovesTheFileAndRejectsBadNames()
+    {
+        QTemporaryDir dir;
+        const SessionStore store(dir.path());
+        SessionConfig s;
+        s.name = QStringLiteral("core-sw1");
+        s.type = SessionConfig::Type::Ssh;
+        s.host = QStringLiteral("sw1.example.com");
+        s.user = QStringLiteral("admin");
+        QVERIFY(store.save(s));
+        const QString oldPath = store.filePathFor(s.name);
+
+        QString err;
+        QVERIFY2(store.rename(QStringLiteral("core-sw1"), QStringLiteral("lab sw/1"), &err), qPrintable(err));
+        QVERIFY(err.isEmpty());
+        QVERIFY(!store.contains(QStringLiteral("core-sw1")));
+        QVERIFY(!QFileInfo::exists(oldPath));
+        QVERIFY(store.contains(QStringLiteral("lab sw/1")));
+        const auto out = store.load(QStringLiteral("lab sw/1"));
+        QVERIFY(out);
+        QCOMPARE(out->name, QStringLiteral("lab sw/1"));
+        QCOMPARE(out->host, QStringLiteral("sw1.example.com"));
+        QCOMPARE(out->user, QStringLiteral("admin"));
+        const QSettings raw(store.filePathFor(QStringLiteral("lab sw/1")), QSettings::IniFormat);
+        QCOMPARE(raw.value(QStringLiteral("session/name")).toString(), QStringLiteral("lab sw/1"));
+        // Same name is a no-op.
+        QVERIFY(store.rename(QStringLiteral("lab sw/1"), QStringLiteral("lab sw/1"), &err));
+
+        // Empty, whitespace-only, and leading/trailing spaces are rejected;
+        // the original is left in place. Names are case-sensitive: "Lab" is free.
+        for (const QString &bad : {QString(), QStringLiteral("   "), QStringLiteral(" lab"),
+                                   QStringLiteral("ssh"), QString(201, QLatin1Char('x'))}) {
+            err.clear();
+            QVERIFY(!store.rename(QStringLiteral("lab sw/1"), bad, &err));
+            QVERIFY(!err.isEmpty());
+            QVERIFY(store.contains(QStringLiteral("lab sw/1")));
+            QVERIFY(!store.contains(bad));
+        }
+        QVERIFY(store.rename(QStringLiteral("lab sw/1"), QStringLiteral("Lab"), &err));
+        QVERIFY(store.contains(QStringLiteral("Lab")));
+        QVERIFY(!store.contains(QStringLiteral("lab sw/1")));
+
+        SessionConfig other;
+        other.name = QStringLiteral("other");
+        QVERIFY(store.save(other));
+        err.clear();
+        QVERIFY(!store.rename(QStringLiteral("Lab"), QStringLiteral("other"), &err));
+        QVERIFY(err.contains(QStringLiteral("already exists")));
+        QVERIFY(store.contains(QStringLiteral("Lab")));
+        QVERIFY(store.contains(QStringLiteral("other")));
+        QCOMPARE(store.load(QStringLiteral("Lab"))->host, QStringLiteral("sw1.example.com"));
+        QVERIFY(!store.rename(QStringLiteral("missing"), QStringLiteral("new"), &err));
+    }
+
     // ---- ssh argv ------------------------------------------------------
     void sshArgvIsBuiltSafely()
     {

@@ -4,6 +4,7 @@
 #include "MainWindow.hpp"
 #include "Pty.hpp"
 #include "SessionDialog.hpp"
+#include "GroupStore.hpp"
 #include "ImportReviewDialog.hpp"
 #include "SessionExport.hpp"
 #include "SessionStore.hpp"
@@ -29,12 +30,18 @@
 #include <QStandardItemModel>
 #include <QTemporaryDir>
 #include <QMessageBox>
+#include <QShortcut>
+#include <QMenu>
+#include <QInputDialog>
+#include <QDialogButtonBox>
 #include <QTabWidget>
 #include <QTreeWidget>
 #include <QTest>
 #include <QTimer>
 
 #include <functional>
+#include <initializer_list>
+#include <utility>
 
 using namespace zterminal;
 
@@ -96,6 +103,31 @@ void answerBox(const QString &name, const QString &button, QString *text = nullp
             }
         }
         box->reject();
+        return true;
+    });
+}
+
+
+// Fill the rename dialog and accept or cancel.
+void answerRename(const QString &newName, bool accept = true, QString *label = nullptr)
+{
+    whenModal([=](QWidget *m) {
+        if (m->objectName() != QLatin1String("renameSession")) {
+            return false;
+        }
+        if (auto *edit = m->findChild<QLineEdit *>()) {
+            edit->setText(newName);
+        }
+        if (label) {
+            if (auto *lab = m->findChild<QLabel *>()) {
+                *label = lab->text();
+            }
+        }
+        if (accept) {
+            QMetaObject::invokeMethod(m, "accept");
+        } else {
+            QMetaObject::invokeMethod(m, "reject");
+        }
         return true;
     });
 }
@@ -623,6 +655,197 @@ private slots:
         QVERIFY(vaultbind::pendingDeletions(vm.vault()).isEmpty());
         vm.lock();
     }
+
+    void renameCarriesVaultAndGroupsAndRejectsBadNames()
+    {
+        QVERIFY(store.save(ssh(QStringLiteral("core-sw1"), QStringLiteral("sw1.example.com"))));
+        SessionConfig keep = ssh(QStringLiteral("keep"), QStringLiteral("keep.example.com"));
+        QVERIFY(store.save(keep));
+        GroupStore groups = GroupStore::besides(store);
+        QDir(groups.directory()).removeRecursively();
+        GroupConfig g;
+        g.name = QStringLiteral("lab");
+        g.members = {QStringLiteral("core-sw1"), QStringLiteral("keep"), QStringLiteral("core-sw1")};
+        QVERIFY(groups.save(g));
+
+        Vault::setKdfOverrideForTests(1, 8192);
+        QTemporaryDir vdir;
+        VaultManager &vm = VaultManager::instance();
+        vm.setPath(vdir.filePath(QStringLiteral("vault.bin")));
+        vm.setAutoLockIntervalMsForTests(0);
+        QVERIFY(vm.vault().create(SecureBuffer::fromQString(QStringLiteral("m"))));
+        vm.noteUnlocked();
+        auto src = store.load(QStringLiteral("core-sw1"));
+        QVERIFY(src);
+        src->useStoredPassword = true;
+        QVERIFY(store.save(*src));
+        QVERIFY(vaultbind::storeSecret(vm.vault(), *src, SecureBuffer::fromQString(QStringLiteral("s3cret"))));
+
+        SessionDialog d(store, SessionConfig{});
+        auto *list = child<QListWidget>(&d, "sessionList");
+        const auto items = list->findItems(QStringLiteral("core-sw1"), Qt::MatchExactly);
+        QVERIFY(!items.isEmpty());
+        list->setCurrentItem(items.front());
+
+        // Cancel leaves everything as it is.
+        answerRename(QStringLiteral("nope"), false);
+        QVERIFY(!d.renameSelected());
+        QVERIFY(store.contains(QStringLiteral("core-sw1")));
+
+        // Empty / whitespace-only / reserved / taken names are rejected with a
+        // clear message; the original and its password stay put.
+        for (const auto &[typed, needle] : std::initializer_list<std::pair<QString, QString>>{
+                 {QString(), QStringLiteral("empty")},
+                 {QStringLiteral("   "), QStringLiteral("empty")},
+                 {QStringLiteral("ssh"), QStringLiteral("reserved")},
+                 {QStringLiteral("keep"), QStringLiteral("already exists")},
+             }) {
+            answerRename(typed);
+            QVERIFY(!d.renameSelected());
+            QVERIFY2(d.errorText().contains(needle, Qt::CaseInsensitive), qPrintable(d.errorText()));
+            QVERIFY(store.contains(QStringLiteral("core-sw1")));
+            QVERIFY(vm.vault().secret(QStringLiteral("ssh-password/core-sw1")));
+        }
+
+        QString label;
+        answerRename(QStringLiteral("lab sw/1"), true, &label);
+        QVERIFY(d.renameSelected());
+        QVERIFY2(label.contains(QStringLiteral("core-sw1")), qPrintable(label));
+        QVERIFY(!store.contains(QStringLiteral("core-sw1")));
+        QVERIFY(store.contains(QStringLiteral("lab sw/1")));
+        QCOMPARE(store.load(QStringLiteral("lab sw/1"))->host, QStringLiteral("sw1.example.com"));
+        QVERIFY(!vm.vault().secret(QStringLiteral("ssh-password/core-sw1")));
+        QCOMPARE(QString::fromUtf8(reinterpret_cast<const char *>(vm.vault().secret(QStringLiteral("ssh-password/lab sw/1"))->data()),
+                                   int(vm.vault().secret(QStringLiteral("ssh-password/lab sw/1"))->size())),
+                 QStringLiteral("s3cret"));
+        SessionConfig renamed = *store.load(QStringLiteral("lab sw/1"));
+        QCOMPARE(vaultbind::check(vm.vault(), renamed), vaultbind::Status::Match);
+        QCOMPARE(groups.load(QStringLiteral("lab"))->members,
+                 (QStringList{QStringLiteral("lab sw/1"), QStringLiteral("keep"), QStringLiteral("lab sw/1")}));
+        QCOMPARE(list->currentItem()->text(), QStringLiteral("lab sw/1"));
+        vm.lock();
+    }
+
+    void renameWhileLockedMovesPasswordOnUnlock()
+    {
+        Vault::setKdfOverrideForTests(1, 8192);
+        QTemporaryDir vdir;
+        VaultManager &vm = VaultManager::instance();
+        vm.setPath(vdir.filePath(QStringLiteral("vault.bin")));
+        vm.setAutoLockIntervalMsForTests(0);
+        QVERIFY(vm.vault().create(SecureBuffer::fromQString(QStringLiteral("m"))));
+        vm.noteUnlocked();
+        SessionConfig s = ssh(QStringLiteral("locked"), QStringLiteral("l.example.com"));
+        s.useStoredPassword = true;
+        QVERIFY(store.save(s));
+        QVERIFY(vaultbind::storeSecret(vm.vault(), s, SecureBuffer::fromQString(QStringLiteral("pw"))));
+        vm.lock();
+
+        SessionDialog d(store, SessionConfig{});
+        auto *list = child<QListWidget>(&d, "sessionList");
+        list->setCurrentRow(0);
+        answerRename(QStringLiteral("unlocked"));
+        QVERIFY(d.renameSelected());
+        QVERIFY(store.contains(QStringLiteral("unlocked")));
+        QVERIFY(!store.contains(QStringLiteral("locked")));
+        QCOMPARE(vaultbind::pendingRenames(vm.vault()),
+                 QStringList{QStringLiteral("locked\tunlocked\t") + vaultBindingFor(s)});
+        // Password is still under the old key until unlock.
+        QVERIFY(vm.vault().unlock(SecureBuffer::fromQString(QStringLiteral("m"))));
+        // Still locked as far as entries go until we look? unlock loads them.
+        QVERIFY(vm.vault().secret(QStringLiteral("ssh-password/locked")));
+        vm.noteUnlocked();
+        QVERIFY(vm.lastReconcile().renamed.contains(QStringLiteral("ssh-password/locked")));
+        QVERIFY(!vm.vault().secret(QStringLiteral("ssh-password/locked")));
+        QCOMPARE(QString::fromUtf8(reinterpret_cast<const char *>(vm.vault().secret(QStringLiteral("ssh-password/unlocked"))->data()),
+                                   int(vm.vault().secret(QStringLiteral("ssh-password/unlocked"))->size())),
+                 QStringLiteral("pw"));
+        QVERIFY(vaultbind::pendingRenames(vm.vault()).isEmpty());
+        vm.lock();
+    }
+
+    void contextMenuRenamesDuplicatesAndDeletes()
+    {
+        QVERIFY(store.save(ssh(QStringLiteral("alpha"), QStringLiteral("a.example.com"))));
+        QVERIFY(store.save(ssh(QStringLiteral("beta"), QStringLiteral("b.example.com"))));
+        SessionDialog d(store, SessionConfig{});
+        d.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&d));
+        auto *list = child<QListWidget>(&d, "sessionList");
+        const auto alpha = list->findItems(QStringLiteral("alpha"), Qt::MatchExactly);
+        QVERIFY(!alpha.isEmpty());
+        list->setCurrentItem(alpha.front());
+        QVERIFY(list->findChild<QShortcut *>(QStringLiteral("renameSessionShortcut")));
+
+        // Right-click menu: Rename, Duplicate, Delete (inspect without exec,
+        // so the test cannot hang on a modal menu).
+        QMenu menu;
+        d.fillListMenu(&menu);
+        QCOMPARE(menu.actions().size(), 3);
+        QVERIFY(menu.findChild<QAction *>(QStringLiteral("renameSession")));
+        QVERIFY(menu.findChild<QAction *>(QStringLiteral("duplicateSession")));
+        QVERIFY(menu.findChild<QAction *>(QStringLiteral("deleteSessionMenu")));
+
+                QVERIFY(d.duplicateSelected());
+        QVERIFY(store.contains(QStringLiteral("alpha copy")));
+        QCOMPARE(store.load(QStringLiteral("alpha copy"))->host, QStringLiteral("a.example.com"));
+        QVERIFY(store.contains(QStringLiteral("alpha"))); // original kept
+        // Duplicate the original again: the next free name is numbered.
+        const auto alphaAgain = list->findItems(QStringLiteral("alpha"), Qt::MatchExactly);
+        QVERIFY(!alphaAgain.isEmpty());
+        list->setCurrentItem(alphaAgain.front());
+        QVERIFY(d.duplicateSelected());
+        QVERIFY(store.contains(QStringLiteral("alpha copy 2")));
+
+        const auto copy = list->findItems(QStringLiteral("alpha copy"), Qt::MatchExactly);
+        QVERIFY(!copy.isEmpty());
+        list->setCurrentItem(copy.front());
+        answerBox(QStringLiteral("deleteSession"), QStringLiteral("Delete"));
+        QVERIFY(d.deleteSelected());
+        QVERIFY(!store.contains(QStringLiteral("alpha copy")));
+        QVERIFY(store.contains(QStringLiteral("alpha")));
+    }
+
+    void duplicateCopiesVaultPasswordWhenUnlocked()
+    {
+        Vault::setKdfOverrideForTests(1, 8192);
+        QTemporaryDir vdir;
+        VaultManager &vm = VaultManager::instance();
+        vm.setPath(vdir.filePath(QStringLiteral("vault.bin")));
+        vm.setAutoLockIntervalMsForTests(0);
+        QVERIFY(vm.vault().create(SecureBuffer::fromQString(QStringLiteral("m"))));
+        vm.noteUnlocked();
+        SessionConfig s = ssh(QStringLiteral("src"), QStringLiteral("src.example.com"));
+        s.useStoredPassword = true;
+        QVERIFY(store.save(s));
+        QVERIFY(vaultbind::storeSecret(vm.vault(), s, SecureBuffer::fromQString(QStringLiteral("copied"))));
+        SessionDialog d(store, SessionConfig{});
+        child<QListWidget>(&d, "sessionList")->setCurrentRow(0);
+        QVERIFY(d.duplicateSelected());
+        auto copy = store.load(QStringLiteral("src copy"));
+        QVERIFY(copy);
+        QVERIFY(copy->useStoredPassword);
+        QCOMPARE(QString::fromUtf8(reinterpret_cast<const char *>(vm.vault().secret(QStringLiteral("ssh-password/src copy"))->data()),
+                                   int(vm.vault().secret(QStringLiteral("ssh-password/src copy"))->size())),
+                 QStringLiteral("copied"));
+        // Original kept.
+        QCOMPARE(QString::fromUtf8(reinterpret_cast<const char *>(vm.vault().secret(QStringLiteral("ssh-password/src"))->data()),
+                                   int(vm.vault().secret(QStringLiteral("ssh-password/src"))->size())),
+                 QStringLiteral("copied"));
+        vm.lock();
+
+        // While locked, the copy does not claim a stored password.
+        SessionDialog d2(store, SessionConfig{});
+        const auto items = child<QListWidget>(&d2, "sessionList")->findItems(QStringLiteral("src"), Qt::MatchExactly);
+        QVERIFY(!items.isEmpty());
+        child<QListWidget>(&d2, "sessionList")->setCurrentItem(items.front());
+        QVERIFY(d2.duplicateSelected());
+        auto lockedCopy = store.load(QStringLiteral("src copy 2"));
+        QVERIFY(lockedCopy);
+        QVERIFY(!lockedCopy->useStoredPassword);
+        vm.lock();
+    }
+
 };
 
 int main(int argc, char **argv)

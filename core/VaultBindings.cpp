@@ -118,6 +118,119 @@ bool forget(Vault &vault, const QString &sessionName)
     return vault.update({}, {a, bindingKey(a), b, bindingKey(b)});
 }
 
+
+bool moveOrCopySecrets(Vault &vault, const QString &oldName, const QString &newName, bool copy)
+{
+    if (oldName == newName) {
+        return true;
+    }
+    std::map<QString, SecureBuffer> set;
+    QStringList remove;
+    const auto consider = [&](const QString &oldKey, const QString &newKey) {
+        if (oldKey == newKey) {
+            return true;
+        }
+        const SecureBuffer *secret = vault.secret(oldKey);
+        const SecureBuffer *binding = vault.secret(bindingKey(oldKey));
+        if (!secret && !binding) {
+            return true;
+        }
+        if (vault.secret(newKey) || vault.secret(bindingKey(newKey))) {
+            return false;
+        }
+        if (secret) {
+            set[newKey] = secret->clone();
+        }
+        if (binding) {
+            set[bindingKey(newKey)] = binding->clone();
+        }
+        if (!copy) {
+            remove << oldKey << bindingKey(oldKey);
+        }
+        return true;
+    };
+    if (!consider(sshSecretKey(oldName), sshSecretKey(newName))) {
+        return false;
+    }
+    if (!consider(serialSecretKey(oldName), serialSecretKey(newName))) {
+        return false;
+    }
+    if (set.empty() && remove.isEmpty()) {
+        return true;
+    }
+    return vault.update(std::move(set), remove);
+}
+
+bool renameSecrets(Vault &vault, const QString &oldName, const QString &newName)
+{
+    return moveOrCopySecrets(vault, oldName, newName, false);
+}
+
+bool copySecrets(Vault &vault, const QString &oldName, const QString &newName)
+{
+    return moveOrCopySecrets(vault, oldName, newName, true);
+}
+
+QString pendingRenamesPath(const Vault &vault)
+{
+    return vault.path() + QStringLiteral(".pending-renames");
+}
+
+QStringList pendingRenames(const Vault &vault)
+{
+    QFile f(pendingRenamesPath(vault));
+    if (!f.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    QStringList out;
+    for (const QByteArray &l : f.readAll().split('\n')) {
+        if (!l.trimmed().isEmpty()) {
+            out << QString::fromUtf8(l);
+        }
+    }
+    return out;
+}
+
+void writePendingRenames(const Vault &vault, const QStringList &lines)
+{
+    writePending(pendingRenamesPath(vault), lines);
+}
+
+void queueRename(const Vault &vault, const QString &oldName, const SessionConfig &renamed)
+{
+    const QString &newName = renamed.name;
+    const QString binding = vaultBindingFor(renamed);
+    // A local shell has no password to carry.
+    if (oldName == newName || oldName.isEmpty() || newName.isEmpty() || binding.isEmpty()) {
+        return;
+    }
+    // Names can't contain control characters (validateSessionName), so tab
+    // and newline are safe separators.
+    const QChar tab = QLatin1Char('\t');
+    QStringList out;
+    bool composed = false;
+    for (const QString &line : pendingRenames(vault)) {
+        const QString src = line.section(tab, 0, 0);
+        const QString dst = line.section(tab, 1, 1);
+        const QString lineBinding = line.section(tab, 2);
+        if (!composed && dst == oldName && lineBinding == binding) {
+            // A -> B pending and this same session (same target) is now
+            // renamed B -> C: remember A -> C. A different target means a
+            // different session reused the name, so it gets its own line.
+            out << src + tab + newName + tab + binding;
+            composed = true;
+        } else {
+            // Never replace a line by its source name: a new session may
+            // reuse a renamed session's old name (A -> B, then a new A -> D).
+            out << line;
+        }
+    }
+    if (!composed) {
+        out << oldName + tab + newName + tab + binding;
+    }
+    writePendingRenames(vault, out);
+}
+
 QString pendingDeletionsPath(const Vault &vault)
 {
     return vault.path() + QStringLiteral(".pending-deletions");
@@ -165,25 +278,108 @@ ReconcileResult reconcile(Vault &vault, const SessionStore &store)
         r.error = QStringLiteral("The vault is locked.");
         return r;
     }
-    QStringList remove;
-    std::map<QString, SecureBuffer> set;
-
-    // 1. Deletions queued while locked.
+    // 1. Deletions queued while locked, applied first so a deleted
+    // session's keys never block a rename onto its name.
     const QStringList queued = pendingDeletions(vault);
-    for (const QString &line : queued) {
-        const QString key = line.section(QLatin1Char('\t'), 0, 0);
-        const QString binding = line.section(QLatin1Char('\t'), 1);
-        if (key.isEmpty() || !vault.secret(key)) {
-            continue;
+    {
+        QStringList removeDeleted;
+        for (const QString &line : queued) {
+            const QString key = line.section(QLatin1Char('\t'), 0, 0);
+            const QString binding = line.section(QLatin1Char('\t'), 1);
+            if (key.isEmpty() || !vault.secret(key)) {
+                continue;
+            }
+            const QString stored = bindingOf(vault, key);
+            if (stored.isEmpty() || stored == binding) {
+                removeDeleted << key << bindingKey(key);
+                r.deleted << key;
+            }
         }
-        const QString stored = bindingOf(vault, key);
-        if (stored.isEmpty() || stored == binding) {
-            remove << key << bindingKey(key);
-            r.deleted << key;
+        if (!removeDeleted.isEmpty() && !vault.update({}, removeDeleted)) {
+            r.ok = false;
+            r.error = vault.lastError();
+            r.deleted.clear();
+            return r;
+        }
+        if (!queued.isEmpty()) {
+            writePending(pendingDeletionsPath(vault), {});
         }
     }
 
-    // 2 + 3. Orphans and migration. Without a readable sessions directory
+    // 2. Renames queued while locked, in the order they were made. Each line
+    // is "old\tnew\t<binding of the renamed session>". A key moves only if
+    // it is bound to that target, so a session that later reused the old
+    // name keeps its own password. A line that can't apply is dropped, never
+    // retried: keys it would have moved are pruned below like any orphan.
+    const QStringList queuedRenames = pendingRenames(vault);
+    for (qsizetype i = 0; i < queuedRenames.size(); ++i) {
+        const QString &line = queuedRenames.at(i);
+        const QString oldName = line.section(QLatin1Char('\t'), 0, 0);
+        const QString newName = line.section(QLatin1Char('\t'), 1, 1);
+        const QString binding = line.section(QLatin1Char('\t'), 2);
+        if (oldName.isEmpty() || newName.isEmpty() || oldName == newName || binding.isEmpty()) {
+            continue;
+        }
+        const auto newSession = store.load(newName);
+        if (!newSession) {
+            continue; // the file rename never happened (or the session is gone)
+        }
+        const auto oldSession = store.load(oldName);
+        if (oldSession && vaultBindingFor(*oldSession) == binding
+            && vaultBindingFor(*newSession) != binding) {
+            // The session the keys belong to still looks like the old one:
+            // ambiguous, leave the keys where they are.
+            continue;
+        }
+        std::map<QString, SecureBuffer> moveSet;
+        QStringList moveRemove;
+        QStringList moved;
+        const auto consider = [&](const QString &oldKey, const QString &newKey) {
+            const SecureBuffer *secret = vault.secret(oldKey);
+            if (!secret) {
+                return;
+            }
+            const QString stored = bindingOf(vault, oldKey);
+            // Unbound secrets (stored before bindings) only follow a rename
+            // when no session has the old name any more.
+            if (stored.isEmpty() ? oldSession.has_value() : stored != binding) {
+                return;
+            }
+            if (vault.secret(newKey) || vault.secret(bindingKey(newKey))) {
+                return; // never overwrite
+            }
+            moveSet[newKey] = secret->clone();
+            if (const SecureBuffer *b = vault.secret(bindingKey(oldKey))) {
+                moveSet[bindingKey(newKey)] = b->clone();
+            }
+            moveRemove << oldKey << bindingKey(oldKey);
+            moved << oldKey;
+        };
+        consider(sshSecretKey(oldName), sshSecretKey(newName));
+        consider(serialSecretKey(oldName), serialSecretKey(newName));
+        if (moved.isEmpty()) {
+            continue;
+        }
+        if (!vault.update(std::move(moveSet), moveRemove)) {
+            // A write error, not a conflict: keep this line and the rest for
+            // the next unlock, and don't prune keys they still need.
+            writePendingRenames(vault, queuedRenames.mid(i));
+            r.ok = false;
+            r.error = vault.lastError().isEmpty()
+                ? QStringLiteral("Can't move the stored password for \"%1\" to \"%2\".").arg(oldName, newName)
+                : vault.lastError();
+            return r;
+        }
+        r.renamed << moved;
+    }
+    if (!queuedRenames.isEmpty()) {
+        writePendingRenames(vault, {});
+    }
+
+    QStringList remove;
+    std::map<QString, SecureBuffer> set;
+
+    // 3 + 4. Orphans and migration. Without a readable sessions directory
     // (first run, unusual XDG setup) nothing can be judged: leave everything.
     const bool haveStore = QDir(store.directory()).exists();
     for (const QString &key : haveStore ? vault.keys() : QStringList{}) {
@@ -228,9 +424,6 @@ ReconcileResult reconcile(Vault &vault, const SessionStore &store)
             r.error = vault.lastError();
             return r;
         }
-    }
-    if (!queued.isEmpty()) {
-        writePending(pendingDeletionsPath(vault), {});
     }
     return r;
 }
