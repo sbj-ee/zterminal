@@ -212,16 +212,17 @@ QStringList GroupStore::renameSessionRef(const QString &oldName, const QString &
         return changed;
     }
     for (const QString &n : names()) {
-        auto g = load(n);
-        if (!g || !g->members.contains(oldName)) {
+        const std::optional<GroupConfig> loaded = load(n);
+        if (!loaded || !loaded->members.contains(oldName)) {
             continue;
         }
-        for (QString &m : g->members) {
+        GroupConfig g = *loaded;
+        for (QString &m : g.members) {
             if (m == oldName) {
                 m = newName;
             }
         }
-        if (save(*g)) {
+        if (save(g)) {
             changed << n;
         }
     }
