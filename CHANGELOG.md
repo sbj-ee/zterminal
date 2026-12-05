@@ -8,6 +8,17 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.9.1 — 2026-12-05
+
+### Fixed
+- Renaming a saved session now says which groups couldn't be updated (they still list the old name), instead of leaving them silently stale.
+- If a rename can't remove the old session file and then can't remove the new copy either, the error says both sessions exist, instead of only that the rename failed.
+
+### Tests
+- Every test executable links `tests/TestEnvGuard.cpp`: a test binary started outside ctest (by hand, from a debugger or an IDE) now uses a fresh temporary `XDG_CONFIG_HOME` instead of the real `~/.config/zterminal`, which the tests overwrite and delete.
+- `tst_sessionui` clears the groups directory between tests. A group left behind by the rename test made `deleteAlwaysAsks` wait on an unanswered question, so every run after the first in a build directory timed out.
+- `tst_groups`: `renameSessionRef` reports a group it couldn't save, and the file on disk keeps the old name.
+
 ## 1.9.0 — 2026-12-05
 
 ### Added
