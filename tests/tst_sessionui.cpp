@@ -749,7 +749,7 @@ private slots:
         QVERIFY(store.contains(QStringLiteral("unlocked")));
         QVERIFY(!store.contains(QStringLiteral("locked")));
         QCOMPARE(vaultbind::pendingRenames(vm.vault()),
-                 QStringList{QStringLiteral("locked\tunlocked")});
+                 QStringList{QStringLiteral("locked\tunlocked\t") + vaultBindingFor(s)});
         // Password is still under the old key until unlock.
         QVERIFY(vm.vault().unlock(SecureBuffer::fromQString(QStringLiteral("m"))));
         // Still locked as far as entries go until we look? unlock loads them.

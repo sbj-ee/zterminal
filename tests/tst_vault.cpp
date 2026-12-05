@@ -474,7 +474,7 @@ private slots:
         SessionConfig b = a;
         b.name = QStringLiteral("new");
         QVERIFY(store.rename(QStringLiteral("old"), QStringLiteral("new")));
-        vaultbind::queueRename(v, QStringLiteral("old"), QStringLiteral("new"));
+        vaultbind::queueRename(v, QStringLiteral("old"), b);
         QVERIFY(v.unlock(pw("m")));
         const auto r = vaultbind::reconcile(v, store);
         QVERIFY2(r.ok, qPrintable(r.error));
@@ -487,7 +487,9 @@ private slots:
         // A queued rename is not applied if the file rename never happened,
         // so keys stay with the session that is still there.
         v.lock();
-        vaultbind::queueRename(v, QStringLiteral("new"), QStringLiteral("never"));
+        SessionConfig never = b;
+        never.name = QStringLiteral("never");
+        vaultbind::queueRename(v, QStringLiteral("new"), never);
         QVERIFY(v.unlock(pw("m")));
         const auto r2 = vaultbind::reconcile(v, store);
         QVERIFY(r2.ok);
@@ -496,18 +498,144 @@ private slots:
         QVERIFY(vaultbind::pendingRenames(v).isEmpty());
 
         // Chained queues compose: A->B then B->C becomes A->C.
-        vaultbind::queueRename(v, QStringLiteral("new"), QStringLiteral("mid"));
-        vaultbind::queueRename(v, QStringLiteral("mid"), QStringLiteral("final"));
-        QCOMPARE(vaultbind::pendingRenames(v),
-                 QStringList{QStringLiteral("new\tfinal")});
-        QVERIFY(store.rename(QStringLiteral("new"), QStringLiteral("final")));
+        SessionConfig mid = b;
+        mid.name = QStringLiteral("mid");
         SessionConfig c = b;
         c.name = QStringLiteral("final");
+        vaultbind::queueRename(v, QStringLiteral("new"), mid);
+        vaultbind::queueRename(v, QStringLiteral("mid"), c);
+        QCOMPARE(vaultbind::pendingRenames(v),
+                 QStringList{QStringLiteral("new\tfinal\t") + vaultBindingFor(c)});
+        QVERIFY(store.rename(QStringLiteral("new"), QStringLiteral("final")));
         const auto r3 = vaultbind::reconcile(v, store);
         QVERIFY(r3.ok);
         QCOMPARE(str(v.secret(QStringLiteral("ssh-password/final"))), QStringLiteral("s3cret"));
         QVERIFY(!v.secret(QStringLiteral("ssh-password/new")));
         QCOMPARE(vaultbind::check(v, c), vaultbind::Status::Match);
+    }
+
+    // Locked: delete X (its keys stay queued), then rename Y to X. Unlock
+    // must apply the deletion first, move Y's password onto X, and not get
+    // stuck on the leftover keys.
+    void reconcileDeletionBeforeRenameOntoSameName()
+    {
+        const QString p = freshPath();
+        SessionStore store(QFileInfo(p).absolutePath() + QStringLiteral("/sessions"));
+        Vault v(p);
+        QVERIFY(v.create(pw("m")));
+        const SessionConfig x = ssh(QStringLiteral("x"), QStringLiteral("x.example.com"));
+        const SessionConfig y = ssh(QStringLiteral("y"), QStringLiteral("y.example.com"));
+        QVERIFY(store.save(x));
+        QVERIFY(store.save(y));
+        QVERIFY(vaultbind::storeSecret(v, x, pw("xpw")));
+        QVERIFY(vaultbind::storeSecret(v, y, pw("ypw")));
+        v.lock();
+        QVERIFY(store.remove(QStringLiteral("x")));
+        vaultbind::queueDeletion(v, x);
+        SessionConfig yAsX = y;
+        yAsX.name = QStringLiteral("x");
+        vaultbind::queueRename(v, QStringLiteral("y"), yAsX);
+        QVERIFY(store.rename(QStringLiteral("y"), QStringLiteral("x")));
+        QVERIFY(v.unlock(pw("m")));
+        const auto r = vaultbind::reconcile(v, store);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(str(v.secret(QStringLiteral("ssh-password/x"))), QStringLiteral("ypw"));
+        QVERIFY(!v.secret(QStringLiteral("ssh-password/y")));
+        QCOMPARE(vaultbind::check(v, yAsX), vaultbind::Status::Match);
+        QVERIFY(vaultbind::pendingRenames(v).isEmpty());
+        QVERIFY(vaultbind::pendingDeletions(v).isEmpty());
+        QCOMPARE(r.renamed, QStringList{QStringLiteral("ssh-password/y")});
+    }
+
+    // A rename that can't apply (its target key is taken) is dropped, so it
+    // can't fail every later unlock.
+    void reconcileDropsConflictingRename()
+    {
+        const QString p = freshPath();
+        SessionStore store(QFileInfo(p).absolutePath() + QStringLiteral("/sessions"));
+        Vault v(p);
+        QVERIFY(v.create(pw("m")));
+        const SessionConfig a = ssh(QStringLiteral("a"), QStringLiteral("a.example.com"));
+        QVERIFY(store.save(a));
+        QVERIFY(vaultbind::storeSecret(v, a, pw("apw")));
+        // A stray key already under the target name.
+        SessionConfig stray = ssh(QStringLiteral("b"), QStringLiteral("stray.example.com"));
+        QVERIFY(vaultbind::storeSecret(v, stray, pw("stray")));
+        v.lock();
+        SessionConfig b = a;
+        b.name = QStringLiteral("b");
+        vaultbind::queueRename(v, QStringLiteral("a"), b);
+        QVERIFY(store.rename(QStringLiteral("a"), QStringLiteral("b")));
+        QVERIFY(v.unlock(pw("m")));
+        const auto r = vaultbind::reconcile(v, store);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(str(v.secret(QStringLiteral("ssh-password/b"))), QStringLiteral("stray"));
+        QVERIFY(vaultbind::pendingRenames(v).isEmpty());
+        QVERIFY(vaultbind::reconcile(v, store).ok);
+    }
+
+    // Locked: rename A to B, then a new session named A to D. The second
+    // rename must not replace the first in the queue.
+    void queuedRenameNotReplacedByReusedName()
+    {
+        const QString p = freshPath();
+        SessionStore store(QFileInfo(p).absolutePath() + QStringLiteral("/sessions"));
+        Vault v(p);
+        QVERIFY(v.create(pw("m")));
+        const SessionConfig a = ssh(QStringLiteral("a"), QStringLiteral("a.example.com"));
+        QVERIFY(store.save(a));
+        QVERIFY(vaultbind::storeSecret(v, a, pw("apw")));
+        v.lock();
+        SessionConfig b = a;
+        b.name = QStringLiteral("b");
+        vaultbind::queueRename(v, QStringLiteral("a"), b);
+        QVERIFY(store.rename(QStringLiteral("a"), QStringLiteral("b")));
+        const SessionConfig a2 = ssh(QStringLiteral("a"), QStringLiteral("other.example.com"));
+        QVERIFY(store.save(a2));
+        SessionConfig d = a2;
+        d.name = QStringLiteral("d");
+        vaultbind::queueRename(v, QStringLiteral("a"), d);
+        QVERIFY(store.rename(QStringLiteral("a"), QStringLiteral("d")));
+        QCOMPARE(vaultbind::pendingRenames(v).size(), 2);
+        QVERIFY(v.unlock(pw("m")));
+        const auto r = vaultbind::reconcile(v, store);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(str(v.secret(QStringLiteral("ssh-password/b"))), QStringLiteral("apw"));
+        QCOMPARE(vaultbind::check(v, b), vaultbind::Status::Match);
+        QVERIFY(!v.secret(QStringLiteral("ssh-password/d")));
+    }
+
+    // Locked: rename A to B, then C to A. B keeps A's password and the new
+    // A (formerly C) gets C's, not the original A's.
+    void queuedRenameSurvivesOldNameReuse()
+    {
+        const QString p = freshPath();
+        SessionStore store(QFileInfo(p).absolutePath() + QStringLiteral("/sessions"));
+        Vault v(p);
+        QVERIFY(v.create(pw("m")));
+        const SessionConfig a = ssh(QStringLiteral("a"), QStringLiteral("a.example.com"));
+        const SessionConfig c = ssh(QStringLiteral("c"), QStringLiteral("c.example.com"));
+        QVERIFY(store.save(a));
+        QVERIFY(store.save(c));
+        QVERIFY(vaultbind::storeSecret(v, a, pw("apw")));
+        QVERIFY(vaultbind::storeSecret(v, c, pw("cpw")));
+        v.lock();
+        SessionConfig b = a;
+        b.name = QStringLiteral("b");
+        vaultbind::queueRename(v, QStringLiteral("a"), b);
+        QVERIFY(store.rename(QStringLiteral("a"), QStringLiteral("b")));
+        SessionConfig cAsA = c;
+        cAsA.name = QStringLiteral("a");
+        vaultbind::queueRename(v, QStringLiteral("c"), cAsA);
+        QVERIFY(store.rename(QStringLiteral("c"), QStringLiteral("a")));
+        QVERIFY(v.unlock(pw("m")));
+        const auto r = vaultbind::reconcile(v, store);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(str(v.secret(QStringLiteral("ssh-password/b"))), QStringLiteral("apw"));
+        QCOMPARE(str(v.secret(QStringLiteral("ssh-password/a"))), QStringLiteral("cpw"));
+        QVERIFY(!v.secret(QStringLiteral("ssh-password/c")));
+        QCOMPARE(vaultbind::check(v, b), vaultbind::Status::Match);
+        QCOMPARE(vaultbind::check(v, cAsA), vaultbind::Status::Match);
     }
 
     void serialBindingFollowsDevice()

@@ -739,17 +739,26 @@ bool SessionDialog::renameSelected()
     } else if (vm.exists()) {
         // Queue first so a crash mid-rename still moves the password on the
         // next unlock; reconcile only applies it if the file rename stuck.
-        vaultbind::queueRename(vm.vault(), oldName, newName);
+        if (auto renamed = m_store.load(oldName)) {
+            renamed->name = newName;
+            vaultbind::queueRename(vm.vault(), oldName, *renamed);
+        }
     }
 
     QString err;
     if (!m_store.rename(oldName, newName, &err)) {
+        QString msg = err.isEmpty() ? QStringLiteral("Can't rename \"%1\".").arg(oldName) : err;
         if (vaultMoved) {
-            vaultbind::renameSecrets(vm.vault(), newName, oldName);
+            if (!vaultbind::renameSecrets(vm.vault(), newName, oldName)) {
+                // Left under the new name, the password would be pruned at
+                // the next unlock: say so rather than lose it silently.
+                msg += QStringLiteral(" Its stored password could not be moved back and may be lost; "
+                                      "re-enter it if it is.");
+            }
         } else if (vm.exists() && !vm.isUnlocked()) {
             vaultbind::writePendingRenames(vm.vault(), previousPending);
         }
-        setError(err.isEmpty() ? QStringLiteral("Can't rename \"%1\".").arg(oldName) : err);
+        setError(msg);
         return false;
     }
     GroupStore::besides(m_store).renameSessionRef(oldName, newName);

@@ -231,6 +231,7 @@ bool SessionStore::rename(const QString &oldName, const QString &newName, QStrin
     if (!sameFile && contains(newName)) {
         return fail(QStringLiteral("A session named \"%1\" already exists.").arg(newName));
     }
+    const SessionConfig original = *s;
     s->name = newName;
     if (sameFile) {
         // Update the name inside the existing file, then rename the file
@@ -246,6 +247,9 @@ bool SessionStore::rename(const QString &oldName, const QString &newName, QStrin
                 if (QFile::exists(tmp)) {
                     QFile::rename(tmp, oldPath);
                 }
+                // The contents already say newName: put the old name back so
+                // the file and the session list agree.
+                save(original);
                 return fail(QStringLiteral("Can't rename \"%1\" to \"%2\".").arg(oldName, newName));
             }
         }
