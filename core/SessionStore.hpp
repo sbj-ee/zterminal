@@ -42,7 +42,8 @@ public:
     // a name already taken by another session. The old file is left in place
     // until the new one is written; if the new write fails, nothing changes.
     // If removing the old file then fails, the new file is removed so the
-    // store is not left with two copies. Returns false and sets *error.
+    // store is not left with two copies (if that removal fails too, *error
+    // says both exist). Returns false and sets *error.
     bool rename(const QString &oldName, const QString &newName, QString *error = nullptr) const;
 
     // "unknown session \"x\"; saved sessions: a, b" (or "no saved sessions yet").
