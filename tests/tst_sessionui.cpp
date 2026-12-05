@@ -162,6 +162,9 @@ private slots:
     void init()
     {
         QDir(store.directory()).removeRecursively();
+        // Groups name sessions: one left by an earlier test (or run) makes
+        // Delete ask an extra, unanswered question.
+        QDir(GroupStore::besides(store).directory()).removeRecursively();
     }
 
     void dialogLoadSaveDelete()
