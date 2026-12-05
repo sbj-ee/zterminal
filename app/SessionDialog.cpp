@@ -761,15 +761,21 @@ bool SessionDialog::renameSelected()
         setError(msg);
         return false;
     }
-    GroupStore::besides(m_store).renameSessionRef(oldName, newName);
+    QStringList groupsFailed;
+    GroupStore::besides(m_store).renameSessionRef(oldName, newName, &groupsFailed);
     if (m_loadedName == oldName) {
         m_loadedName = newName;
     }
     if (m_name->text() == oldName) {
         m_name->setText(newName);
     }
-    setError({});
     refreshList(newName);
+    // The session itself is renamed; a group that couldn't be updated still
+    // names the old session and would fail to open it, so say which.
+    setError(groupsFailed.isEmpty()
+                 ? QString()
+                 : QStringLiteral("Renamed, but couldn't update group(s) %1; they still list \"%2\".")
+                       .arg(groupsFailed.join(QStringLiteral(", ")), oldName));
     return true;
 }
 

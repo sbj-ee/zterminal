@@ -261,7 +261,11 @@ bool SessionStore::rename(const QString &oldName, const QString &newName, QStrin
     if (QFile::exists(oldPath)
         && QFileInfo(oldPath).canonicalFilePath() != QFileInfo(newPath).canonicalFilePath()) {
         if (!QFile::remove(oldPath)) {
-            QFile::remove(newPath);
+            if (!QFile::remove(newPath)) {
+                return fail(QStringLiteral("Can't rename \"%1\" to \"%2\": both \"%1\" and \"%2\" now exist; "
+                                           "delete the one you don't want.")
+                                .arg(oldName, newName));
+            }
             return fail(QStringLiteral("Can't rename \"%1\" to \"%2\".").arg(oldName, newName));
         }
     }

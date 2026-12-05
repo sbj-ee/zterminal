@@ -205,9 +205,13 @@ QStringList GroupStore::removeSessionRef(const QString &session) const
 }
 
 
-QStringList GroupStore::renameSessionRef(const QString &oldName, const QString &newName) const
+QStringList GroupStore::renameSessionRef(const QString &oldName, const QString &newName,
+                                         QStringList *failed) const
 {
     QStringList changed;
+    if (failed) {
+        failed->clear();
+    }
     if (oldName == newName || oldName.isEmpty()) {
         return changed;
     }
@@ -224,6 +228,8 @@ QStringList GroupStore::renameSessionRef(const QString &oldName, const QString &
         }
         if (save(g)) {
             changed << n;
+        } else if (failed) {
+            *failed << n;
         }
     }
     return changed;
