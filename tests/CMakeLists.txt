@@ -1,7 +1,8 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
 function(zterminal_add_test name)
-  add_executable(${name} ${name}.cpp)
+  # TestEnvGuard.cpp keeps a test run outside ctest off the real config.
+  add_executable(${name} ${name}.cpp ${CMAKE_CURRENT_SOURCE_DIR}/TestEnvGuard.cpp)
   target_link_libraries(${name} PRIVATE ${ARGN} Qt6::Test)
   target_compile_definitions(${name} PRIVATE ZTERMINAL_EXPECTED_VERSION="${PROJECT_VERSION}")
   zterminal_set_warnings(${name})

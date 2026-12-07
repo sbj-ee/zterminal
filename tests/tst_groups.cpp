@@ -248,6 +248,36 @@ private slots:
         QVERIFY(store.renameSessionRef(QStringLiteral("core"), QStringLiteral("core")).isEmpty());
     }
 
+    void renameSessionReferencesReportsUnsavedGroups()
+    {
+        const GroupStore store(dir());
+        GroupConfig a = lab();
+        a.name = QStringLiteral("stuck");
+        a.members = {QStringLiteral("y")};
+        GroupConfig b = lab();
+        b.name = QStringLiteral("fine");
+        b.members = {QStringLiteral("y")};
+        QVERIFY(store.save(a));
+        QVERIFY(store.save(b));
+        const QString stuckPath = store.filePathFor(QStringLiteral("stuck"));
+        QVERIFY(QFile::setPermissions(stuckPath, QFileDevice::ReadOwner));
+        QStringList failed;
+        const QStringList changed = store.renameSessionRef(QStringLiteral("y"), QStringLiteral("core"), &failed);
+        QFile::setPermissions(stuckPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        if (failed.isEmpty()) {
+            QSKIP("read-only file was still writable (running as root?)");
+        }
+        QCOMPARE(changed, QStringList{QStringLiteral("fine")});
+        QCOMPARE(failed, QStringList{QStringLiteral("stuck")});
+        // On disk the group still names the old session (QSettings' in-process
+        // cache may show the unsaved value, so read the file itself).
+        QFile f(stuckPath);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray onDisk = f.readAll();
+        QVERIFY(onDisk.contains("session=y"));
+        QVERIFY(!onDisk.contains("core"));
+    }
+
     void namesSortCaseInsensitively()
     {
         const GroupStore store(dir());
