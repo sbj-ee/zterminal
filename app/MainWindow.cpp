@@ -331,7 +331,7 @@ void MainWindow::buildMenus()
     });
     session->addSeparator();
     connect(addAct(session, QStringLiteral("clearScrollback"), QStringLiteral("&Clear Scrollback"),
-                   QKS(QStringLiteral("Ctrl+Shift+K"))),
+                   QKS(QStringLiteral("Ctrl+Shift+X"))),
             &QAction::triggered, this, [this]() { terminal()->clearScrollback(); });
     connect(addAct(session, QStringLiteral("resetTerminal"), QStringLiteral("Reset &Terminal")),
             &QAction::triggered, this, [this]() { terminal()->reset(); });
@@ -892,7 +892,7 @@ void MainWindow::showGroupDialog()
 void MainWindow::showQuickConnect()
 {
     m_index.ensureLoaded();
-    QuickConnectDialog dlg(m_index, m_folderColors, this);
+    QuickConnectDialog dlg(m_index, m_folderColors, AppSettings::recentSessions(), this);
     if (dlg.exec() == QDialog::Accepted && !dlg.chosen().isEmpty()) {
         const auto cfg = m_store.load(dlg.chosen());
         if (!cfg) {
@@ -990,8 +990,8 @@ void MainWindow::showSessionDialog(bool focusSaved)
         if (!dlg.folderSessionsToOpen().isEmpty()) {
             GroupConfig g;
             g.name = QStringLiteral("Folder");
-            g.sessions = dlg.folderSessionsToOpen();
-            g.openInNewWindow = false;
+            g.members = dlg.folderSessionsToOpen();
+            g.openIn = GroupConfig::OpenIn::ThisWindow;
             if (!GroupOpener::open(g, this, &err)) {
                 QMessageBox::warning(this, QStringLiteral("Open Folder"), err);
             }

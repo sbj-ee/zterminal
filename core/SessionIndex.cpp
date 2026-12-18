@@ -249,7 +249,11 @@ QList<SessionMatch> SessionIndex::search(const QString &query, const QStringList
     QList<SessionMatch> matches;
     matches.reserve(m_sortedNames.size());
     for (const QString &n : m_sortedNames) {
-        const SessionConfig &s = m_byName.constFind(n).value();
+        const auto it = m_byName.constFind(n);
+        if (it == m_byName.cend()) {
+            continue;
+        }
+        const SessionConfig &s = it.value();
         int score = emptyQuery ? 0 : fuzzyMatchSession(s, query);
         if (score < 0) {
             continue;

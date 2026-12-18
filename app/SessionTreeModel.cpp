@@ -292,8 +292,7 @@ QVariant SessionTreeModel::data(const QModelIndex &index, int role) const
                 if (!it->tags.isEmpty()) {
                     parts << QStringLiteral("Tags: ") + it->tags.join(QStringLiteral(", "));
                 }
-                return parts.join(QLatin1Char('
-'));
+                return parts.join(QLatin1Char('\n'));
             }
         } else if (n->kind == NodeKind::Folder) {
             return QStringLiteral("%1 (%2 session(s))").arg(n->folderPath).arg(n->descendantSessions);
@@ -358,8 +357,7 @@ QMimeData *SessionTreeModel::mimeData(const QModelIndexList &indexes) const
         return nullptr;
     }
     auto *mime = new QMimeData;
-    mime->setData(QString::fromLatin1(kMimeType), names.join(QLatin1Char('
-')).toUtf8());
+    mime->setData(QString::fromLatin1(kMimeType), names.join(QLatin1Char('\n')).toUtf8());
     return mime;
 }
 
@@ -384,8 +382,7 @@ bool SessionTreeModel::dropMimeData(const QMimeData *data, Qt::DropAction action
         }
     }
     const QString raw = QString::fromUtf8(data->data(QString::fromLatin1(kMimeType)));
-    const QStringList names = raw.split(QLatin1Char('
-'), Qt::SkipEmptyParts);
+    const QStringList names = raw.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     if (names.isEmpty()) {
         return false;
     }
@@ -454,6 +451,10 @@ bool SessionFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex 
     }
     if (kind == SessionTreeModel::NodeKind::Folder) {
         // Recursive filtering automatically keeps folders that have matching descendants.
+        return false;
+    }
+    // Sessions listed under a virtual section are hidden with it while searching.
+    if (idx.data(SessionTreeModel::IsVirtualChildRole).toBool()) {
         return false;
     }
     const SessionConfig *cfg = src->sessionConfigFor(idx);

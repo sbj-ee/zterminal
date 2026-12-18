@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSettings>
+#include <QUrl>
 
 namespace zterminal {
 
@@ -77,9 +78,10 @@ QMap<QString, QString> FolderColorStore::allColors() const
         return out;
     }
     f.beginGroup(QStringLiteral("colors"));
-    for (const QString &k : f.childKeys()) {
+    for (const QString &raw : f.childKeys()) {
+        const QString k = QUrl::fromPercentEncoding(raw.toLatin1());
         const QString folder = normalizeFolderPath(k);
-        const QString cid = f.value(k).toString().trimmed().toLower();
+        const QString cid = f.value(raw).toString().trimmed().toLower();
         if (!folder.isEmpty() && !cid.isEmpty() && isValidFolderColorId(cid)) {
             out.insert(folder, cid);
         }
@@ -133,7 +135,7 @@ bool FolderColorStore::writeAll(const QMap<QString, QString> &map, QString *erro
         f.beginGroup(QStringLiteral("colors"));
         for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
             if (!it.key().isEmpty() && !it.value().isEmpty()) {
-                f.setValue(it.key(), it.value());
+                f.setValue(QString::fromLatin1(QUrl::toPercentEncoding(it.key(), QByteArrayLiteral(" @+,=()"))), it.value());
             }
         }
         f.endGroup();
@@ -158,7 +160,7 @@ bool FolderColorStore::setColor(const QString &folder, const QString &colorId, Q
     const QString cid = colorId.trimmed().toLower();
     if (!isValidFolderColorId(cid)) {
         if (error) {
-            *error = QStringLiteral("Unknown folder color "%1".").arg(colorId);
+            *error = QStringLiteral("Unknown folder color \"%1\".").arg(colorId);
         }
         return false;
     }

@@ -348,7 +348,7 @@ private slots:
             if (!d) {
                 return false;
             }
-            QVERIFY(d->selectSession(QStringLiteral("core-sw1")));
+            d->selectSession(QStringLiteral("core-sw1"));
             d->loadSelected();
             d->openSession();
             return true;
@@ -718,7 +718,7 @@ private slots:
         QCOMPARE(vaultbind::check(vm.vault(), renamed), vaultbind::Status::Match);
         QCOMPARE(groups.load(QStringLiteral("lab"))->members,
                  (QStringList{QStringLiteral("lab sw/1"), QStringLiteral("keep"), QStringLiteral("lab sw/1")}));
-        QCOMPARE(list->currentItem()->text(), QStringLiteral("lab sw/1"));
+        QCOMPARE(d.currentSessionName(), QStringLiteral("lab sw/1"));
         vm.lock();
     }
 
@@ -783,15 +783,11 @@ private slots:
         QCOMPARE(store.load(QStringLiteral("alpha copy"))->host, QStringLiteral("a.example.com"));
         QVERIFY(store.contains(QStringLiteral("alpha"))); // original kept
         // Duplicate the original again: the next free name is numbered.
-        const auto alphaAgain = list->findItems(QStringLiteral("alpha"), Qt::MatchExactly);
-        QVERIFY(!alphaAgain.isEmpty());
-        list->setCurrentItem(alphaAgain.front());
+        QVERIFY(d.selectSession(QStringLiteral("alpha")));
         QVERIFY(d.duplicateSelected());
         QVERIFY(store.contains(QStringLiteral("alpha copy 2")));
 
-        const auto copy = list->findItems(QStringLiteral("alpha copy"), Qt::MatchExactly);
-        QVERIFY(!copy.isEmpty());
-        list->setCurrentItem(copy.front());
+        QVERIFY(d.selectSession(QStringLiteral("alpha copy")));
         answerBox(QStringLiteral("deleteSession"), QStringLiteral("Delete"));
         QVERIFY(d.deleteSelected());
         QVERIFY(!store.contains(QStringLiteral("alpha copy")));

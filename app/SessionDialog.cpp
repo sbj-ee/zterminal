@@ -531,12 +531,16 @@ void SessionDialog::onFilterChanged(const QString &text)
     if (nowFiltering && !m_filtering) {
         m_savedExpanded = collectExpandedFolders();
     }
-    m_filtering = nowFiltering;
+    // Keep treating the tree as "filtering" until the saved state is restored,
+    // so the collapseAll() below doesn't overwrite m_savedExpanded via the
+    // collapsed signal.
     m_proxy->setFilterQuery(text);
-    if (m_filtering) {
+    if (nowFiltering) {
+        m_filtering = true;
         m_tree->expandAll();
     } else {
         m_tree->collapseAll();
+        m_filtering = false;
         applyExpandedFolders(m_savedExpanded);
     }
     updateEnabled();
@@ -1059,9 +1063,7 @@ void SessionDialog::showListMenu(const QPoint &pos)
                 setError(err);
             } else {
                 setError({});
-                m_colors.mergeColors(doc->folderColors);
-    m_index.reload();
-    refreshList();
+                refreshList();
             }
         }
         return;
@@ -1422,6 +1424,8 @@ bool SessionDialog::importSessionsFromBytes(const QByteArray &bytes)
         setError(err);
         return false;
     }
+    m_colors.mergeColors(doc->folderColors);
+    m_index.reload();
     refreshList();
     setError({});
     QString msg = QStringLiteral("Imported %1, overwritten %2, skipped %3, refused %4.")

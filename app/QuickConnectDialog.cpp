@@ -119,7 +119,7 @@ void QuickConnectDialog::applyFilter(const QString &text)
     if (allMatches.isEmpty()) {
         m_status->setText(m_index.count() == 0
                               ? QStringLiteral("No saved sessions yet")
-                              : QStringLiteral("No sessions match "%1"").arg(text.trimmed()));
+                              : QStringLiteral("No sessions match \"%1\"").arg(text.trimmed()));
     } else if (allMatches.size() > shown) {
         m_status->setText(QStringLiteral("Showing top %1 of %2 matching sessions (Enter to connect)")
                               .arg(shown)

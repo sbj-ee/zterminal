@@ -79,6 +79,11 @@ set_tests_properties(tst_vaultshared PROPERTIES
   ENVIRONMENT "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/config-tst_vaultshared;ZTERMINAL_ASKPASS=$<TARGET_FILE:zterminal-askpass>"
   TIMEOUT 120)
 
+zterminal_add_test(tst_sessionorg zterminal_ui)
+set_tests_properties(tst_sessionorg PROPERTIES
+  ENVIRONMENT "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/config-tst_sessionorg"
+  TIMEOUT 120)
+
 zterminal_add_test(tst_credprofiles zterminal_ui)
 add_dependencies(tst_credprofiles zterminal-askpass)
 set_tests_properties(tst_credprofiles PROPERTIES
