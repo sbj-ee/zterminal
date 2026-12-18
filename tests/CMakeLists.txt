@@ -79,6 +79,12 @@ set_tests_properties(tst_vaultshared PROPERTIES
   ENVIRONMENT "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/config-tst_vaultshared;ZTERMINAL_ASKPASS=$<TARGET_FILE:zterminal-askpass>"
   TIMEOUT 120)
 
+zterminal_add_test(tst_credprofiles zterminal_ui)
+add_dependencies(tst_credprofiles zterminal-askpass)
+set_tests_properties(tst_credprofiles PROPERTIES
+  ENVIRONMENT "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/config-tst_credprofiles;ZTERMINAL_ASKPASS=$<TARGET_FILE:zterminal-askpass>"
+  TIMEOUT 120)
+
 # The binary and the zt launcher answer --version/--help without a display.
 add_test(NAME zterminal_version COMMAND zterminal --version)
 set_tests_properties(zterminal_version PROPERTIES

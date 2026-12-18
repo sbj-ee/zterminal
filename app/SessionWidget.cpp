@@ -12,6 +12,7 @@
 #include "SessionLog.hpp"
 #include "Terminal.hpp"
 #include "TerminalView.hpp"
+#include "CredentialProfile.hpp"
 #include "Vault.hpp"
 #include "VaultBindings.hpp"
 #include "VaultManager.hpp"
@@ -496,11 +497,22 @@ void SessionWidget::startSession(StartMode mode)
         return;
     }
     const QSize grid(m_view->gridCols(), m_view->gridRows());
-    const QStringList env = prepareStoredPasswordFor(!m_autoAttempt && mode == StartMode::Interactive);
+    SessionConfig effectiveSsh;
+    const QStringList env = prepareStoredPasswordFor(!m_autoAttempt && mode == StartMode::Interactive, &effectiveSsh);
+    QString program = l.program;
+    QStringList args = l.args;
+    if (m_saved && m_saved->type == SessionConfig::Type::Ssh && !effectiveSsh.host.isEmpty()
+        && effectiveSsh.user != m_saved->user) {
+        const SshCommand cmd = buildSshCommand(effectiveSsh);
+        if (cmd.ok()) {
+            program = cmd.program;
+            args = cmd.args;
+        }
+    }
     m_ptyTail.clear();
     setNeedsInput(false);
     m_userStop = false;
-    if (!m_pty->start(l.program, l.args, grid.height(), grid.width(), env)) {
+    if (!m_pty->start(program, args, grid.height(), grid.width(), env)) {
         m_term->feed(QStringLiteral("\x1b[31mzterminal: could not start %1: %2\x1b[0m\r\n")
                          .arg(l.program.isEmpty() ? Pty::defaultShell() : l.program, m_pty->errorString())
                          .toUtf8());
@@ -521,15 +533,16 @@ QStringList SessionWidget::prepareStoredPassword()
     return prepareStoredPasswordFor(true);
 }
 
-QStringList SessionWidget::prepareStoredPasswordFor(bool mayPrompt)
+QStringList SessionWidget::prepareStoredPasswordFor(bool mayPrompt, SessionConfig *effectiveSsh)
 {
     delete m_askpass; // a restart gets a fresh one-shot server
     m_askpass = nullptr;
-    if (!m_saved || m_saved->type != SessionConfig::Type::Ssh || !m_saved->useStoredPassword) {
+    if (!m_saved || !m_saved->usesVault()) {
         return {};
     }
     // Checked above; m_saved stays engaged for the widget's lifetime once set.
     const SessionConfig &cfg = *m_saved;
+    const bool usesProfile = !cfg.credentialProfile.isEmpty();
     auto note = [this](const QString &m) {
         m_term->feed(QStringLiteral("\x1b[2m[zterminal: %1]\x1b[0m\r\n").arg(m).toUtf8());
     };
@@ -550,7 +563,10 @@ QStringList SessionWidget::prepareStoredPasswordFor(bool mayPrompt)
         note(QStringLiteral("vault locked; ssh will ask for the password (Reconnect asks to unlock)"));
         return {};
     }
-    if (!vm.ensureUnlocked(this, QStringLiteral("Session \"%1\" uses a stored password.").arg(cfg.name.toHtmlEscaped()))) {
+    const QString unlockWhy = usesProfile
+        ? QStringLiteral("Session \"%1\" uses a shared credential profile.").arg(cfg.name.toHtmlEscaped())
+        : QStringLiteral("Session \"%1\" uses a stored password.").arg(cfg.name.toHtmlEscaped());
+    if (!vm.ensureUnlocked(this, unlockWhy)) {
         note(QStringLiteral("vault locked; ssh will ask for the password"));
         return {};
     }
@@ -559,18 +575,42 @@ QStringList SessionWidget::prepareStoredPasswordFor(bool mayPrompt)
         return {};
     }
     vm.touch(); // using a stored password counts as activity
-    const SecureBuffer *secret = vm.vault().secret(vaultbind::sshSecretKey(cfg.name));
-    if (!secret) {
-        note(QStringLiteral("no stored password for this session; ssh will ask for it"));
-        return {};
-    }
-    // The secret is keyed by name: only send it to the target it was stored for.
-    if (!storedPasswordBindingOk(cfg, mayPrompt, QStringLiteral("Stored Password"))) {
-        return {};
-    }
-    secret = vm.vault().secret(vaultbind::sshSecretKey(cfg.name)); // update() rebuilt the entries
-    if (!secret) {
-        return {};
+
+    SessionConfig activeCfg = cfg;
+    const SecureBuffer *secret = nullptr;
+    if (usesProfile) {
+        const auto profile = credprofiles::get(vm.vault(), cfg.credentialProfile);
+        if (!profile) {
+            note(QStringLiteral("credential profile is missing (deleted?); ssh will ask for the password"));
+            return {};
+        }
+        if (const QString scopeErr = credprofiles::checkScope(*profile, cfg); !scopeErr.isEmpty()) {
+            note(scopeErr + QStringLiteral("; password not sent, ssh will ask for it"));
+            return {};
+        }
+        activeCfg = credprofiles::applyDefaults(cfg, *profile);
+        if (effectiveSsh) {
+            *effectiveSsh = activeCfg;
+        }
+        secret = credprofiles::password(vm.vault(), cfg.credentialProfile);
+        if (!secret || secret->isEmpty()) {
+            note(QStringLiteral("credential profile \"%1\" has no password; ssh will ask for it").arg(profile->name));
+            return {};
+        }
+    } else {
+        secret = vm.vault().secret(vaultbind::sshSecretKey(cfg.name));
+        if (!secret) {
+            note(QStringLiteral("no stored password for this session; ssh will ask for it"));
+            return {};
+        }
+        // The secret is keyed by name: only send it to the target it was stored for.
+        if (!storedPasswordBindingOk(cfg, mayPrompt, QStringLiteral("Stored Password"))) {
+            return {};
+        }
+        secret = vm.vault().secret(vaultbind::sshSecretKey(cfg.name)); // update() rebuilt the entries
+        if (!secret) {
+            return {};
+        }
     }
     m_askpass = new AskpassServer(secret->clone(), this);
     QString err;
@@ -580,18 +620,21 @@ QStringList SessionWidget::prepareStoredPasswordFor(bool mayPrompt)
         note(QStringLiteral("can't offer the stored password (%1); ssh will ask for it").arg(err));
         return {};
     }
-    connect(m_askpass, &AskpassServer::served, this, [note]() {
-        note(QStringLiteral("stored password sent once; if it is rejected, ssh asks here"));
+    connect(m_askpass, &AskpassServer::served, this, [note, usesProfile]() {
+        note(usesProfile
+                 ? QStringLiteral("credential profile password sent once; if it is rejected, ssh asks here")
+                 : QStringLiteral("stored password sent once; if it is rejected, ssh asks here"));
     });
     // Tell the helper which prompt is the target's, so a jump host (-J) never
     // gets this password (askpass/askpass_policy.h).
     AskpassTarget fallback;
-    fallback.user = cfg.user;
-    fallback.host = cfg.host;
-    fallback.viaJump = !cfg.jumpHost.isEmpty() || cfg.extraArgs.contains(QLatin1String("proxyjump"), Qt::CaseInsensitive)
-        || cfg.extraArgs.contains(QLatin1String("proxycommand"), Qt::CaseInsensitive)
-        || QProcess::splitCommand(cfg.extraArgs).contains(QStringLiteral("-J"));
-    const SshCommand cmd = buildSshCommand(cfg);
+    fallback.user = activeCfg.user;
+    fallback.host = activeCfg.host;
+    fallback.viaJump = !activeCfg.jumpHost.isEmpty()
+        || activeCfg.extraArgs.contains(QLatin1String("proxyjump"), Qt::CaseInsensitive)
+        || activeCfg.extraArgs.contains(QLatin1String("proxycommand"), Qt::CaseInsensitive)
+        || QProcess::splitCommand(activeCfg.extraArgs).contains(QStringLiteral("-J"));
+    const SshCommand cmd = buildSshCommand(activeCfg);
     m_askpass->setTarget(cmd.ok() ? AskpassServer::resolveTarget(cmd.program, cmd.args, fallback) : fallback);
     return m_askpass->sshEnvironment(helper);
 }

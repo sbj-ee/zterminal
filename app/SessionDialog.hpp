@@ -64,6 +64,8 @@ public:
 
 private:
     void refreshList(const QString &select = {});
+    void refreshProfiles(const QString &selectId = {});
+    void manageProfiles();
     void updateEnabled();
     void updatePreview();
     void setError(const QString &e);
@@ -91,6 +93,9 @@ private:
     QLineEdit *m_key = nullptr;
     QLineEdit *m_jump = nullptr;
     QLineEdit *m_extra = nullptr;
+    QComboBox *m_credProfile = nullptr;
+    QPushButton *m_manageProfiles = nullptr;
+    QLabel *m_profileStatus = nullptr;
     QCheckBox *m_useStored = nullptr;
     QCheckBox *m_autoLog = nullptr;
     QCheckBox *m_autoReconnect = nullptr;

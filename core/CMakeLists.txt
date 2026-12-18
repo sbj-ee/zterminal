@@ -20,6 +20,7 @@ add_library(zterminal_core STATIC
   SecureBuffer.cpp SecureBuffer.hpp
   Vault.cpp Vault.hpp
   VaultBindings.cpp VaultBindings.hpp
+  CredentialProfile.cpp CredentialProfile.hpp
   AskpassServer.cpp AskpassServer.hpp
   LogTextFilter.cpp LogTextFilter.hpp
   SessionLog.cpp SessionLog.hpp

@@ -10,6 +10,7 @@ add_library(zterminal_ui STATIC
   SessionDialog.cpp SessionDialog.hpp
   VaultManager.cpp VaultManager.hpp
   VaultDialogs.cpp VaultDialogs.hpp
+  CredentialProfilesDialog.cpp CredentialProfilesDialog.hpp
   PasteConfirmDialog.cpp PasteConfirmDialog.hpp
   ImportReviewDialog.cpp ImportReviewDialog.hpp
   GroupOpener.cpp GroupOpener.hpp

@@ -25,6 +25,7 @@ struct SessionConfig {
     QString jumpHost;  // -J; [user@]host[:port][,...]
     QString extraArgs; // further ssh *options*, split like a command line, never run by a shell
     bool useStoredPassword = false; // answer ssh's first password prompt from the vault
+    QString credentialProfile;      // optional UUID of a shared CredentialProfile in the vault (mutually exclusive with useStoredPassword)
     // Keepalive (docs/PLAN.md §4.18): -o ServerAliveInterval / ServerAliveCountMax.
     // ssh gives up after interval x count seconds without an answer (default 30 s x 3).
     // 0 = no keepalive options (ssh's own default: off).
@@ -61,6 +62,8 @@ struct SessionConfig {
     // review dialog, or Save in the Sessions dialog). Sessions created in the
     // app are approved.
     bool approved = true;
+
+    bool usesVault() const { return type == Type::Ssh && (useStoredPassword || !credentialProfile.isEmpty()); }
 
     static QString typeToString(Type t);
     static Type typeFromString(const QString &s); // unknown -> LocalShell
