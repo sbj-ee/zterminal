@@ -21,6 +21,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -76,6 +77,14 @@ T *child(QWidget *parent, const char *objectName)
 class TstSessionOrg : public QObject
 {
     Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        // Same as the app: INI settings under XDG_CONFIG_HOME on every platform
+        // (macOS would otherwise use a native plist outside the test directory).
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+    }
 
 private slots:
     void folderAndTagNormalizationAndIniRoundTrip()
