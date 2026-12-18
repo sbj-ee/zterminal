@@ -37,6 +37,10 @@ std::optional<SessionConfig> readFile(const QString &path)
     s.jumpHost = f.value(QStringLiteral("ssh/jumpHost")).toString();
     s.extraArgs = f.value(QStringLiteral("ssh/extraArgs")).toString();
     s.useStoredPassword = f.value(QStringLiteral("ssh/authFromVault"), false).toBool();
+    s.credentialProfile = f.value(QStringLiteral("ssh/credentialProfile")).toString().trimmed();
+    if (!s.credentialProfile.isEmpty()) {
+        s.useStoredPassword = false; // mutually exclusive: profile takes precedence
+    }
     const SessionConfig d;
     s.keepaliveInterval = f.value(QStringLiteral("ssh/keepaliveInterval"), d.keepaliveInterval).toInt();
     s.keepaliveCountMax = f.value(QStringLiteral("ssh/keepaliveCountMax"), d.keepaliveCountMax).toInt();
@@ -153,8 +157,12 @@ bool SessionStore::save(const SessionConfig &s, QString *error) const
             f.setValue(QStringLiteral("ssh/keyFile"), s.keyFile);
             f.setValue(QStringLiteral("ssh/jumpHost"), s.jumpHost);
             f.setValue(QStringLiteral("ssh/extraArgs"), s.extraArgs);
-            // Only a flag: the password itself is in the encrypted vault.
-            f.setValue(QStringLiteral("ssh/authFromVault"), s.useStoredPassword);
+            // Only a flag or profile UUID: secrets and profile names live only in the encrypted vault.
+            const bool hasProfile = !s.credentialProfile.isEmpty();
+            f.setValue(QStringLiteral("ssh/authFromVault"), hasProfile ? false : s.useStoredPassword);
+            if (hasProfile) {
+                f.setValue(QStringLiteral("ssh/credentialProfile"), s.credentialProfile);
+            }
             f.setValue(QStringLiteral("ssh/keepaliveInterval"), s.keepaliveInterval);
             f.setValue(QStringLiteral("ssh/keepaliveCountMax"), s.keepaliveCountMax);
         }

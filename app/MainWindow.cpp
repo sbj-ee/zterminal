@@ -12,6 +12,7 @@
 #include "SessionLog.hpp"
 #include "Terminal.hpp"
 #include "TerminalView.hpp"
+#include "CredentialProfilesDialog.hpp"
 #include "VaultManager.hpp"
 #include "WindowTitle.hpp"
 #include "UpdateManager.hpp"
@@ -357,6 +358,16 @@ void MainWindow::buildMenus()
             &QAction::triggered, &VaultManager::instance(), &VaultManager::lock);
     connect(addAct(vaultMenu, QStringLiteral("changeMasterPassword"), QStringLiteral("&Change Master Password\u2026")),
             &QAction::triggered, this, [this]() { VaultManager::instance().changePasswordInteractive(this); });
+    vaultMenu->addSeparator();
+    connect(addAct(vaultMenu, QStringLiteral("credentialProfiles"), QStringLiteral("Credential &Profiles\u2026")),
+            &QAction::triggered, this, [this]() {
+                if (!VaultManager::instance().ensureUnlocked(
+                        this, QStringLiteral("Managing shared credential profiles."), /*allowCreate=*/true)) {
+                    return;
+                }
+                CredentialProfilesDialog dlg(m_store, this);
+                dlg.exec();
+            });
 
     // Help
     QMenu *help = menuBar()->addMenu(QStringLiteral("&Help"));

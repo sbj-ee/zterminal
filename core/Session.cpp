@@ -174,7 +174,8 @@ bool SessionConfig::operator==(const SessionConfig &o) const
         && parity == o.parity && stopBits == o.stopBits && flowControl == o.flowControl
         && localEcho == o.localEcho && enterSends == o.enterSends && charDelayMs == o.charDelayMs
         && lineDelayMs == o.lineDelayMs && breakMs == o.breakMs
-        && useStoredPassword == o.useStoredPassword && loginUser == o.loginUser && autoLog == o.autoLog
+        && useStoredPassword == o.useStoredPassword && credentialProfile == o.credentialProfile
+        && loginUser == o.loginUser && autoLog == o.autoLog
         && keepaliveInterval == o.keepaliveInterval && keepaliveCountMax == o.keepaliveCountMax
         && autoReconnect == o.autoReconnect && approved == o.approved
         && fontFamily == o.fontFamily && fontSize == o.fontSize && colorScheme == o.colorScheme;
@@ -365,6 +366,9 @@ QStringList notableSessionSettings(const SessionConfig &s)
         }
         if (!s.keyFile.isEmpty()) {
             out << QStringLiteral("key file: %1").arg(s.keyFile);
+        }
+        if (!s.credentialProfile.isEmpty()) {
+            out << QStringLiteral("credential profile reference (cleared on import)");
         }
         if (s.keepaliveInterval != d.keepaliveInterval || s.keepaliveCountMax != d.keepaliveCountMax) {
             out << QStringLiteral("keepalive: %1 s x %2").arg(s.keepaliveInterval).arg(s.keepaliveCountMax);

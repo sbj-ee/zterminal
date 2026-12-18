@@ -24,9 +24,9 @@ ImportReviewDialog::ImportReviewDialog(const QList<Entry> &entries, QWidget *par
     auto *intro = new QLabel(QStringLiteral(
         "Check these sessions before importing them. An import file can come from anyone: make sure every "
         "host, jump host and extra ssh option is one you expect.\n\n"
-        "Passwords are never imported, and \"Use stored password\" is switched off on every imported or "
-        "replaced session, so nothing from your vault is sent because of this import. Tick it again "
-        "afterwards for sessions you trust."));
+        "Passwords are never imported, and both \"Use stored password\" and credential profile links are "
+        "cleared on every imported or replaced session, so nothing from your vault is sent because of "
+        "this import. Re-enable or assign a profile afterwards for sessions you trust."));
     intro->setWordWrap(true);
 
     m_tree = new QTreeWidget;

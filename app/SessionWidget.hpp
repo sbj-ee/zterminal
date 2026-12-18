@@ -149,7 +149,7 @@ private:
     void onAttemptDue(int attempt);
     void checkDeviceBack();
     void resetModesForReconnect();
-    QStringList prepareStoredPasswordFor(bool mayPrompt);
+    QStringList prepareStoredPasswordFor(bool mayPrompt, SessionConfig *effectiveSsh = nullptr);
     // The vault entry for cfg (the caller's checked *m_saved) must be bound to
     // its current target. On a mismatch (or an unbound secret) asks before
     // re-binding, if allowed.

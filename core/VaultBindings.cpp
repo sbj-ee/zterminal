@@ -1,5 +1,7 @@
 #include "VaultBindings.hpp"
 
+#include "CredentialProfile.hpp"
+
 #include <QDir>
 #include <QFile>
 #include <QSaveFile>
@@ -384,6 +386,11 @@ ReconcileResult reconcile(Vault &vault, const SessionStore &store)
     const bool haveStore = QDir(store.directory()).exists();
     for (const QString &key : haveStore ? vault.keys() : QStringList{}) {
         if (remove.contains(key)) {
+            continue;
+        }
+        // Shared credential profiles live under profile/<uuid>/* and are
+        // independent of session names; never prune them as session orphans.
+        if (credprofiles::isProfileKey(key)) {
             continue;
         }
         if (key.startsWith(kBinding)) {

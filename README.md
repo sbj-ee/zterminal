@@ -6,10 +6,10 @@ A PuTTY-like terminal emulator for **Linux (amd64)** and **macOS Apple Silicon**
 built with C++20, Qt 6 Widgets, and
 [libvterm](https://www.leonerd.org.uk/code/libvterm/).
 
-**1.9.1** — local shell, SSH, and serial sessions with tabs, an encrypted password
+**1.10.0** — local shell, SSH, and serial sessions with tabs, an encrypted password
 vault, session logging, safe paste, Find, keepalive/reconnect, signed in-app
 updates, and brand colour themes with a theme editor. The version is shown in
-the window title (`zterminal 1.9.1 — <session>`), in Help → About and by
+the window title (`zterminal 1.10.0 — <session>`), in Help → About and by
 `zterminal --version`. Release history: [CHANGELOG.md](CHANGELOG.md). Design
 notes: [docs/PLAN.md](docs/PLAN.md). Build and release specification:
 [SPEC.md](SPEC.md).
@@ -322,9 +322,19 @@ Prefer SSH keys with `ssh-agent`; the vault is for devices where you must use a
 password. Creating the vault asks for a master password twice. **There is no
 recovery: if you forget the master password, the stored passwords are lost.**
 
-- **SSH:** tick **Use stored password** in the session dialog; the password goes
-  to the vault, never the session file. ssh calls `zterminal-askpass`
-  (`SSH_ASKPASS_REQUIRE=force`) over a private one-shot Unix socket.
+- **SSH (per-session):** tick **Use stored password** in the session dialog; the
+  password goes to the vault, never the session file. ssh calls
+  `zterminal-askpass` (`SSH_ASKPASS_REQUIRE=force`) over a private one-shot Unix
+  socket.
+- **SSH (shared credential profiles):** manage reusable named credentials
+  (e.g. `Enterprise`) via **Settings → Password Vault → Credential Profiles…**
+  (or **Manage…** in the Sessions dialog). Profiles live only inside `vault.bin`;
+  sessions store only the profile's UUID (`ssh/credentialProfile`). Rotating a
+  profile's password updates every referencing session immediately. Profiles can
+  also supply an optional default username (used when the session's username is
+  empty) and optional host-pattern / folder scopes; out-of-scope or deleted
+  profiles fall back to SSH's normal interactive prompt, and jump-host prompts
+  never receive the profile password.
 - **Serial:** set Login user / password, then Session → Send Stored Login.
 - **Bound to the target.** Each stored password remembers what it was saved
   for (`user@host:port` as ssh will really use it, including `-l`, `-p`,

@@ -68,7 +68,7 @@ bool boolOr(const QJsonObject &o, const char *key, bool def)
 
 } // namespace
 
-QJsonObject sessionToJson(const SessionConfig &s)
+QJsonObject sessionToJson(const SessionConfig &s, const QMap<QString, QString> &profileNames)
 {
     QJsonObject o;
     o.insert(QStringLiteral("name"), s.name);
@@ -81,8 +81,13 @@ QJsonObject sessionToJson(const SessionConfig &s)
         putString(o, "keyFile", s.keyFile);
         putString(o, "jumpHost", s.jumpHost);
         putString(o, "extraArgs", s.extraArgs);
-        // Flag only — never the password itself (vault-only).
-        o.insert(QStringLiteral("passwordStored"), s.useStoredPassword);
+        // Flag / profile metadata only — never any password (vault-only).
+        const bool hasProfile = !s.credentialProfile.isEmpty();
+        o.insert(QStringLiteral("passwordStored"), hasProfile ? false : s.useStoredPassword);
+        if (hasProfile) {
+            putString(o, "credentialProfile", s.credentialProfile);
+            putString(o, "credentialProfileName", profileNames.value(s.credentialProfile));
+        }
         o.insert(QStringLiteral("keepaliveInterval"), s.keepaliveInterval);
         o.insert(QStringLiteral("keepaliveCountMax"), s.keepaliveCountMax);
     }
@@ -155,6 +160,13 @@ std::optional<SessionConfig> sessionFromJson(const QJsonObject &o, QString *erro
         } else {
             s.useStoredPassword = boolOr(o, "authFromVault", false);
         }
+        if (!readOptionalString(o, "credentialProfile", &s.credentialProfile, error)) {
+            return std::nullopt;
+        }
+        s.credentialProfile = s.credentialProfile.trimmed();
+        if (!s.credentialProfile.isEmpty()) {
+            s.useStoredPassword = false;
+        }
         const SessionConfig d;
         s.keepaliveInterval = intOr(o, "keepaliveInterval", d.keepaliveInterval);
         s.keepaliveCountMax = intOr(o, "keepaliveCountMax", d.keepaliveCountMax);
@@ -197,11 +209,12 @@ std::optional<SessionConfig> sessionFromJson(const QJsonObject &o, QString *erro
     return s;
 }
 
-QByteArray sessionsToExportJson(const QList<SessionConfig> &sessions)
+QByteArray sessionsToExportJson(const QList<SessionConfig> &sessions,
+                                const QMap<QString, QString> &profileNames)
 {
     QJsonArray arr;
     for (const SessionConfig &s : sessions) {
-        arr.append(sessionToJson(s));
+        arr.append(sessionToJson(s, profileNames));
     }
     QJsonObject root;
     root.insert(QStringLiteral("format"), QLatin1String(kSessionsExportFormat));
@@ -259,7 +272,8 @@ std::optional<SessionsExportDocument> sessionsFromExportJson(const QByteArray &j
     return out;
 }
 
-bool exportSessionsToFile(const SessionStore &store, const QString &path, QString *error)
+bool exportSessionsToFile(const SessionStore &store, const QString &path, QString *error,
+                          const QMap<QString, QString> &profileNames)
 {
     auto fail = [error](const QString &m) {
         if (error) {
@@ -275,7 +289,7 @@ bool exportSessionsToFile(const SessionStore &store, const QString &path, QStrin
         }
         sessions.append(*s);
     }
-    const QByteArray bytes = sessionsToExportJson(sessions);
+    const QByteArray bytes = sessionsToExportJson(sessions, profileNames);
     const QFileInfo fi(path);
     if (!fi.dir().exists() && !QDir().mkpath(fi.dir().absolutePath())) {
         return fail(QStringLiteral("Can't create directory for %1").arg(path));
@@ -292,9 +306,10 @@ bool exportSessionsToFile(const SessionStore &store, const QString &path, QStrin
 
 SessionConfig sanitizeImportedSession(SessionConfig s, ImportApproval approval)
 {
-    // The vault keys secrets by session name; never let a file decide that a
-    // stored password should be sent (possibly to a different host).
+    // Never let an untrusted import file bind a session to a vault secret or
+    // shared credential profile (which could send credentials to a new host).
     s.useStoredPassword = false;
+    s.credentialProfile.clear();
     s.approved = approval == ImportApproval::Approved;
     return s;
 }

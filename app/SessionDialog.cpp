@@ -10,6 +10,8 @@
 #include "SecureBuffer.hpp"
 #include "SerialBackend.hpp"
 #include "Vault.hpp"
+#include "CredentialProfile.hpp"
+#include "CredentialProfilesDialog.hpp"
 #include "VaultBindings.hpp"
 #include "VaultManager.hpp"
 
@@ -187,6 +189,24 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
     keepRow->addStretch(1);
     sshForm->addRow(QStringLiteral("Keepalive:"), keepRow);
     connect(m_keepInterval, &QSpinBox::valueChanged, this, [this](int v) { m_keepCount->setEnabled(v > 0); });
+    auto *profileRow = new QHBoxLayout;
+    m_credProfile = new QComboBox;
+    m_credProfile->setObjectName(QStringLiteral("credentialProfile"));
+    m_credProfile->setToolTip(QStringLiteral("Optional shared credential profile from the encrypted vault. "
+                                             "Rotating a profile's password updates every session that uses it."));
+    m_manageProfiles = new QPushButton(QStringLiteral("&Manage\u2026"));
+    m_manageProfiles->setObjectName(QStringLiteral("manageProfiles"));
+    m_manageProfiles->setAutoDefault(false);
+    profileRow->addWidget(m_credProfile, 1);
+    profileRow->addWidget(m_manageProfiles);
+    sshForm->addRow(QStringLiteral("Credential profile:"), profileRow);
+    m_profileStatus = new QLabel;
+    m_profileStatus->setObjectName(QStringLiteral("credentialProfileStatus"));
+    m_profileStatus->setWordWrap(true);
+    m_profileStatus->setStyleSheet(QStringLiteral("color: #c62828;"));
+    m_profileStatus->setVisible(false);
+    sshForm->addRow(QString(), m_profileStatus);
+
     m_useStored = new QCheckBox(QStringLiteral("Use stored password"));
     m_useStored->setObjectName(QStringLiteral("useStoredPassword"));
     m_useStored->setToolTip(QStringLiteral("Answer ssh's first password prompt from the encrypted vault (via SSH_ASKPASS). "
@@ -373,7 +393,23 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
         updatePreview();
     });
     connect(m_overrideFont, &QCheckBox::toggled, this, &SessionDialog::updateEnabled);
-    connect(m_useStored, &QCheckBox::toggled, this, &SessionDialog::updateEnabled);
+    connect(m_useStored, &QCheckBox::toggled, this, [this](bool on) {
+        if (on && m_credProfile->currentIndex() > 0) {
+            const QSignalBlocker block(m_credProfile);
+            m_credProfile->setCurrentIndex(0);
+        }
+        updateEnabled();
+        updatePreview();
+    });
+    connect(m_credProfile, &QComboBox::currentIndexChanged, this, [this]() {
+        if (!m_credProfile->currentData().toString().isEmpty() && m_useStored->isChecked()) {
+            const QSignalBlocker block(m_useStored);
+            m_useStored->setChecked(false);
+        }
+        updateEnabled();
+        updatePreview();
+    });
+    connect(m_manageProfiles, &QPushButton::clicked, this, &SessionDialog::manageProfiles);
     for (QLineEdit *e : {m_host, m_user, m_key, m_jump, m_extra}) {
         connect(e, &QLineEdit::textChanged, this, &SessionDialog::updatePreview);
     }
@@ -401,6 +437,47 @@ void SessionDialog::refreshList(const QString &select)
     updateEnabled();
 }
 
+void SessionDialog::refreshProfiles(const QString &selectId)
+{
+    const QSignalBlocker block(m_credProfile);
+    m_credProfile->clear();
+    m_credProfile->addItem(QStringLiteral("(None)"), QString());
+    VaultManager &vm = VaultManager::instance();
+    bool found = selectId.isEmpty();
+    if (vm.isUnlocked()) {
+        for (const CredentialProfile &p : credprofiles::list(vm.vault())) {
+            m_credProfile->addItem(p.name, p.id);
+            if (p.id == selectId) {
+                found = true;
+            }
+        }
+    }
+    if (!selectId.isEmpty() && !found) {
+        const QString label = vm.isUnlocked()
+            ? QStringLiteral("Profile missing")
+            : QStringLiteral("Saved profile (vault locked)");
+        m_credProfile->addItem(label, selectId);
+        m_credProfile->setItemData(m_credProfile->count() - 1, vm.isUnlocked(), Qt::UserRole + 1);
+    }
+    const int idx = m_credProfile->findData(selectId);
+    m_credProfile->setCurrentIndex(idx >= 0 ? idx : 0);
+}
+
+void SessionDialog::manageProfiles()
+{
+    VaultManager &vm = VaultManager::instance();
+    if (!vm.ensureUnlocked(this, QStringLiteral("Managing shared credential profiles."), /*allowCreate=*/true)) {
+        return;
+    }
+    const QString prevId = m_credProfile->currentData().toString();
+    CredentialProfilesDialog dlg(m_store, this);
+    dlg.exec();
+    const QString keepId = !prevId.isEmpty() ? prevId : dlg.selectedProfileId();
+    refreshProfiles(keepId);
+    updateEnabled();
+    updatePreview();
+}
+
 void SessionDialog::updateEnabled()
 {
     const bool ssh = m_type->currentData().toString() == SessionConfig::typeToString(SessionConfig::Type::Ssh);
@@ -410,7 +487,18 @@ void SessionDialog::updateEnabled()
     m_serialBox->setEnabled(serial);
     m_serialBox->setVisible(serial);
     m_font->setEnabled(m_overrideFont->isChecked());
-    m_sshPassword->setEnabled(m_useStored->isChecked());
+    const QString profileId = m_credProfile->currentData().toString();
+    const bool hasProfile = !profileId.isEmpty();
+    const bool missingProfile = hasProfile && m_credProfile->currentData(Qt::UserRole + 1).toBool();
+    m_profileStatus->setText(missingProfile
+                                 ? QStringLiteral("Profile missing \u2014 ssh will ask for the password")
+                                 : QString());
+    m_profileStatus->setVisible(ssh && missingProfile);
+    m_useStored->setEnabled(!hasProfile);
+    m_sshPassword->setEnabled(!hasProfile && m_useStored->isChecked());
+    if (hasProfile) {
+        m_sshPassword->clear();
+    }
     m_load->setEnabled(m_list->currentItem() != nullptr);
     m_delete->setEnabled(m_list->currentItem() != nullptr);
 }
@@ -422,7 +510,13 @@ void SessionDialog::updatePreview()
         m_preview->clear();
         return;
     }
-    const SshCommand cmd = buildSshCommand(c);
+    SessionConfig previewCfg = c;
+    if (!c.credentialProfile.isEmpty() && VaultManager::instance().isUnlocked()) {
+        if (const auto p = credprofiles::get(VaultManager::instance().vault(), c.credentialProfile)) {
+            previewCfg = credprofiles::applyDefaults(c, *p);
+        }
+    }
+    const SshCommand cmd = buildSshCommand(previewCfg);
     m_preview->setText(cmd.ok() ? shellQuote(QStringList{cmd.program} + cmd.args) : cmd.error);
     m_preview->setCursorPosition(0);
 }
@@ -459,7 +553,8 @@ SessionConfig SessionDialog::config() const
         c.keyFile = m_key->text().trimmed();
         c.jumpHost = m_jump->text().trimmed();
         c.extraArgs = m_extra->text().trimmed();
-        c.useStoredPassword = m_useStored->isChecked();
+        c.credentialProfile = m_credProfile->currentData().toString();
+        c.useStoredPassword = c.credentialProfile.isEmpty() && m_useStored->isChecked();
     }
     if (c.type == SessionConfig::Type::Serial) {
         c.serialDevice = m_device->currentText().trimmed();
@@ -498,7 +593,8 @@ void SessionDialog::setConfig(const SessionConfig &s)
     m_key->setText(s.keyFile);
     m_jump->setText(s.jumpHost);
     m_extra->setText(s.extraArgs);
-    m_useStored->setChecked(s.useStoredPassword);
+    refreshProfiles(s.credentialProfile);
+    m_useStored->setChecked(s.credentialProfile.isEmpty() && s.useStoredPassword);
     m_sshPassword->clear();
     m_loginUser->setText(s.loginUser);
     m_loginPassword->clear();
@@ -912,7 +1008,10 @@ bool SessionDialog::exportSessions()
         return false;
     }
     QString err;
-    if (!exportSessionsToFile(m_store, path, &err)) {
+    const QMap<QString, QString> profileNames = VaultManager::instance().isUnlocked()
+        ? credprofiles::idToNameMap(VaultManager::instance().vault())
+        : QMap<QString, QString>{};
+    if (!exportSessionsToFile(m_store, path, &err, profileNames)) {
         setError(err);
         return false;
     }

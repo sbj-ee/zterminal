@@ -202,7 +202,8 @@ none is given (single-config generators).
   u64 · memlimit u64 · salt 16 · nonce 24 (fresh per write) · ciphertext + 16-byte
   tag. The whole 68-byte header is AEAD associated data.
 - Plaintext: u32 count, then `{u16 keyLen, key, u32 valLen, value}`; keys
-  `ssh-password/<session>`, `serial-password/<session>`.
+  `ssh-password/<session>`, `serial-password/<session>`, `binding/<key>`, and
+  shared credential profiles `profile/<uuid>/password` and `profile/<uuid>/meta`.
 - Production KDF: memlimit 256 MiB, opslimit calibrated once; files with
   opslimit > 100 or memlimit > 1 GiB are refused.
 - Secrets live in `SecureBuffer` (`sodium_malloc`, mlock, zeroed on free).
@@ -603,7 +604,7 @@ that directory on both platforms.
 | File | Format | Notes |
 |---|---|---|
 | `<ini>/zterminal/zterminal.ini` | QSettings INI (org `zterminal`, app `zterminal`) | Global preferences: `appearance/*`, `clipboard/*`, `logging/*`, `mouse/*`, `terminal/scrollbackLines`, `updates/checkOnStartup`, `vault/autoLock*`, `view/menuBarVisible` (see `app/AppSettings.cpp`); watched with `QFileSystemWatcher` so all windows apply changes |
-| `<config>/zterminal/sessions/<name>.ini` | INI, owner-only | `[session]` name/type/approved/autoReconnect, `[ssh]` host/user/port/keyFile/jumpHost/extraArgs/keepalive*/authFromVault, `[serial]` device/baud/data/parity/stop/flow/delays/localEcho/loginUser/enterSends, `[appearance]` per-session scheme/font. Never a password |
+| `<config>/zterminal/sessions/<name>.ini` | INI, owner-only | `[session]` name/type/approved/autoReconnect, `[ssh]` host/user/port/keyFile/jumpHost/extraArgs/keepalive*/authFromVault/credentialProfile, `[serial]` device/baud/data/parity/stop/flow/delays/localEcho/loginUser/enterSends, `[appearance]` per-session scheme/font. Never a password |
 | `<config>/zterminal/groups/<name>.ini` | INI, owner-only | `[group]` name, `version=1`, `openIn`, `staggerMs` (0–5000, default 250), `focusIndex`; `[member]` array of session names |
 | `<config>/zterminal/vault.bin` | binary (§4.5) | plus `vault.bin.lock` (`flock` for read-modify-write across processes) and `vault.bin.pending-deletions` |
 | `<config>/zterminal/update-state.ini` | INI | last check time, skipped version |

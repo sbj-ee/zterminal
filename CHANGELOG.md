@@ -8,6 +8,18 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.10.0 — 2026-12-18
+
+### Added
+- **Shared Credential Profiles:** create named, reusable SSH credential profiles (for example, `Enterprise`) inside the encrypted password vault (`Settings → Password Vault → Credential Profiles…`, or **Manage…** in the Sessions dialog). Sessions reference a profile by its stable UUID (`ssh/credentialProfile` in the session INI — never a password or profile name), so rotating a profile's password once updates every referencing session immediately on next connect.
+- Optional **default username** on a credential profile (used when the session's username is empty; an explicit session username always takes precedence) and optional **host-pattern** (comma- or space-separated wildcards checked against the effective SSH target, including `-o HostName=…`) and **folder** scopes. Out-of-scope or missing/deleted profile references safely fall back to SSH's interactive password prompt with a clear status message, and jump-host prompts never receive the profile password.
+- Deleting a profile lists referencing sessions and offers **Delete & Clear References** or **Delete Profile Only** (sessions referencing a deleted profile show a **Profile missing** indicator in the Sessions dialog).
+- Session export includes profile ID/name metadata only (never secrets); importing sessions clears credential profile references just like **Use stored password** so untrusted imports always arrive unbound.
+- `vaultbind::reconcile()` exempts `profile/*` vault keys so shared profiles are never pruned as orphaned per-session secrets.
+
+### Tests
+- `tst_credprofiles` (offscreen): covers vault profile CRUD and lock/unlock persistence, `reconcile()` exemption alongside orphan pruning, session INI mutual exclusion and zero-secret storage, password rotation across referencing sessions, default username fallback and session username precedence, host/folder scope enforcement and mismatch fallback, jump-host isolation, missing/deleted profile fallback and reference clearing, import/export scrubbing, and UI dialogs.
+
 ## 1.9.1 — 2026-12-05
 
 ### Fixed
