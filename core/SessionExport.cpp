@@ -73,6 +73,16 @@ QJsonObject sessionToJson(const SessionConfig &s, const QMap<QString, QString> &
     QJsonObject o;
     o.insert(QStringLiteral("name"), s.name);
     o.insert(QStringLiteral("type"), SessionConfig::typeToString(s.type));
+    putString(o, "folder", normalizeFolderPath(s.folder));
+    const QStringList cleanTags = normalizeTags(s.tags);
+    if (!cleanTags.isEmpty()) {
+        QJsonArray tArr;
+        for (const QString &t : cleanTags) {
+            tArr.append(t);
+        }
+        o.insert(QStringLiteral("tags"), tArr);
+    }
+    putBoolIfTrue(o, "favorite", s.favorite);
 
     if (s.type == SessionConfig::Type::Ssh) {
         putString(o, "host", s.host);
@@ -141,6 +151,26 @@ std::optional<SessionConfig> sessionFromJson(const QJsonObject &o, QString *erro
         }
         s.type = SessionConfig::typeFromString(o.value(QStringLiteral("type")).toString());
     }
+    if (!readOptionalString(o, "folder", &s.folder, error)) {
+        return std::nullopt;
+    }
+    s.folder = normalizeFolderPath(s.folder);
+    if (const QJsonValue tv = o.value(QStringLiteral("tags")); !tv.isUndefined() && !tv.isNull()) {
+        if (tv.isArray()) {
+            QStringList raw;
+            for (const QJsonValue &item : tv.toArray()) {
+                if (item.isString()) {
+                    raw << item.toString();
+                }
+            }
+            s.tags = normalizeTags(raw);
+        } else if (tv.isString()) {
+            s.tags = parseTagsString(tv.toString());
+        } else {
+            return fail(QStringLiteral("\"tags\" must be an array of strings."));
+        }
+    }
+    s.favorite = boolOr(o, "favorite", false);
 
     if (s.type == SessionConfig::Type::Ssh) {
         if (!readOptionalString(o, "host", &s.host, error)
@@ -210,7 +240,8 @@ std::optional<SessionConfig> sessionFromJson(const QJsonObject &o, QString *erro
 }
 
 QByteArray sessionsToExportJson(const QList<SessionConfig> &sessions,
-                                const QMap<QString, QString> &profileNames)
+                                const QMap<QString, QString> &profileNames,
+                                const QMap<QString, QString> &folderColors)
 {
     QJsonArray arr;
     for (const SessionConfig &s : sessions) {
@@ -222,6 +253,18 @@ QByteArray sessionsToExportJson(const QList<SessionConfig> &sessions,
     root.insert(QStringLiteral("exportedAt"),
                 QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
     root.insert(QStringLiteral("sessions"), arr);
+    if (!folderColors.isEmpty()) {
+        QJsonObject fc;
+        for (auto it = folderColors.constBegin(); it != folderColors.constEnd(); ++it) {
+            const QString norm = normalizeFolderPath(it.key());
+            if (!norm.isEmpty() && !it.value().isEmpty()) {
+                fc.insert(norm, it.value());
+            }
+        }
+        if (!fc.isEmpty()) {
+            root.insert(QStringLiteral("folderColors"), fc);
+        }
+    }
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 
@@ -269,11 +312,24 @@ std::optional<SessionsExportDocument> sessionsFromExportJson(const QByteArray &j
         }
         out.sessions.append(*s);
     }
+    if (const QJsonValue fcv = root.value(QStringLiteral("folderColors")); fcv.isObject()) {
+        const QJsonObject fco = fcv.toObject();
+        for (auto it = fco.constBegin(); it != fco.constEnd(); ++it) {
+            if (it.value().isString()) {
+                const QString norm = normalizeFolderPath(it.key());
+                const QString cid = it.value().toString().trimmed().toLower();
+                if (!norm.isEmpty() && !cid.isEmpty()) {
+                    out.folderColors.insert(norm, cid);
+                }
+            }
+        }
+    }
     return out;
 }
 
 bool exportSessionsToFile(const SessionStore &store, const QString &path, QString *error,
-                          const QMap<QString, QString> &profileNames)
+                          const QMap<QString, QString> &profileNames,
+                          const QMap<QString, QString> &folderColors)
 {
     auto fail = [error](const QString &m) {
         if (error) {
@@ -289,7 +345,7 @@ bool exportSessionsToFile(const SessionStore &store, const QString &path, QStrin
         }
         sessions.append(*s);
     }
-    const QByteArray bytes = sessionsToExportJson(sessions, profileNames);
+    const QByteArray bytes = sessionsToExportJson(sessions, profileNames, folderColors);
     const QFileInfo fi(path);
     if (!fi.dir().exists() && !QDir().mkpath(fi.dir().absolutePath())) {
         return fail(QStringLiteral("Can't create directory for %1").arg(path));

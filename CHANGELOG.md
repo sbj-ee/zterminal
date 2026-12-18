@@ -8,6 +8,25 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.11.0 — 2026-12-18
+
+### Added
+- **Nested session folders:** optional `session/folder` metadata of any depth (for example `RegionA/Site01/Core`), normalized without leading, trailing or empty segments. The Sessions dialog shows saved sessions in a folder tree; sessions without a folder stay at the top level as a plain list, so small setups look as clean as before. Groups stay separate as flat multi-tab launch lists.
+- **Live filter bar** above the tree matches folder path, session name, host and tags; matching folders expand while typing, and clearing the filter restores the expand/collapse state you had. **Expand all** / **Collapse all** buttons, multi-selection and drag-and-drop of one or more sessions onto a folder (or the top level) are included.
+- **Folder colors:** an optional color from a curated muted palette (Slate, Blue, Teal, Green, Amber, Orange, Rose, Purple, or None) per folder, stored in `<config>/zterminal/folders.ini`. Terminal tabs can show a small dot in the session's folder color, inherited from the nearest colored parent folder; toggle it in Settings → Appearance (**Show folder color dot on tabs**, on by default).
+- **Quick Connect** (`Ctrl+Shift+K`, File → Quick Connect…): a keyboard-first palette that fuzzy-matches folder path, session name, host and tags, shows folder and host context, lists recent sessions first when the query is empty, and connects on Enter.
+- **Favorites, tags and recents:** optional `session/favorite` and `session/tags` per session. **Favorites** and **Recents** (the last 20 opened saved sessions) appear as sections at the top of the tree only when they contain sessions.
+- **Folder and multi-selection actions** (right-click): Move to folder…, rename/move a folder and everything under it, bulk-assign credential profile, SSH username, jump host or tags (recursively for folders), set folder color, and **Open folder as tabs** (asks for confirmation when the folder holds more than 10 sessions).
+- Session export writes `formatVersion: 2` with `folder`, `tags`, `favorite` and a `folderColors` map; `formatVersion: 1` files still import. Imported sessions stay unbound: stored passwords and credential profiles are cleared as before.
+- Credential profile **folder scopes** are now checked against the session's folder.
+
+### Changed
+- **Clear Scrollback** moved from `Ctrl+Shift+K` to `Ctrl+Shift+X`, freeing `Ctrl+Shift+K` for Quick Connect.
+- Saved sessions are read once into an in-memory index that is updated as sessions are saved, renamed or deleted, so opening and filtering the Sessions dialog stays fast with thousands of sessions.
+
+### Tests
+- `tst_sessionorg` (offscreen): folder/tag normalization and INI round-trip with older INIs, credential profile folder scope, folder color persistence and inheritance for tab dots, a 1,500-session index/search/tree benchmark, fuzzy Quick Connect and recents ordering, virtual sections, filter expand/restore and drag-and-drop, bulk edits, folder subtree rename, the folder open guard, and export `formatVersion: 2` round-trip with `formatVersion: 1` compatibility and import scrubbing.
+
 ## 1.10.0 — 2026-12-18
 
 ### Added

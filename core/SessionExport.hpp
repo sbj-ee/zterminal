@@ -43,7 +43,7 @@ namespace zterminal {
 // the schema and parse path below are the contract for that.
 
 inline constexpr const char *kSessionsExportFormat = "zterminal-sessions";
-inline constexpr int kSessionsExportFormatVersion = 1;
+inline constexpr int kSessionsExportFormatVersion = 2;
 
 QJsonObject sessionToJson(const SessionConfig &s, const QMap<QString, QString> &profileNames = {});
 // Unknown/missing type -> LocalShell (same as SessionConfig::typeFromString).
@@ -53,10 +53,12 @@ std::optional<SessionConfig> sessionFromJson(const QJsonObject &o, QString *erro
 // Pretty-printed JSON document for the given sessions (any order; names unique
 // is the caller's job). Never includes password material.
 QByteArray sessionsToExportJson(const QList<SessionConfig> &sessions,
-                                const QMap<QString, QString> &profileNames = {});
+                                const QMap<QString, QString> &profileNames = {},
+                                const QMap<QString, QString> &folderColors = {});
 
 struct SessionsExportDocument {
     QList<SessionConfig> sessions;
+    QMap<QString, QString> folderColors;
     int formatVersion = 0;
     QString exportedAt; // may be empty on older/hand-written files
 };
@@ -68,7 +70,8 @@ std::optional<SessionsExportDocument> sessionsFromExportJson(const QByteArray &j
 
 // Write every saved session from the store to path. Creates parent dirs as needed.
 bool exportSessionsToFile(const SessionStore &store, const QString &path, QString *error = nullptr,
-                          const QMap<QString, QString> &profileNames = {});
+                          const QMap<QString, QString> &profileNames = {},
+                          const QMap<QString, QString> &folderColors = {});
 
 enum class SessionImportConflict {
     Overwrite, // replace existing sessions with the same name

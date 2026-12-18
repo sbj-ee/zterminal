@@ -77,6 +77,10 @@ PreferencesDialog::PreferencesDialog(const AppSettings &current, QWidget *parent
     }
     m_scheme->setCurrentIndex(std::max(0, m_scheme->findData(current.colorScheme)));
     lookForm->addRow(QStringLiteral("Color scheme:"), m_scheme);
+    m_showTabDots = new QCheckBox(QStringLiteral("Show folder color dot on tabs"));
+    m_showTabDots->setObjectName(QStringLiteral("showFolderTabDots"));
+    m_showTabDots->setChecked(current.showFolderTabDots);
+    lookForm->addRow(m_showTabDots);
 
     auto *termBox = new QGroupBox(QStringLiteral("Terminal"));
     auto *termForm = new QFormLayout(termBox);
@@ -195,6 +199,7 @@ AppSettings PreferencesDialog::result() const
     }
     a.fontSize = m_fontSize->value();
     a.colorScheme = m_scheme->currentData().toString();
+    a.showFolderTabDots = m_showTabDots->isChecked();
     a.scrollbackLines = m_unlimitedScrollback->isChecked() ? AppSettings::kUnlimitedScrollback : m_scrollback->value();
     a.vaultAutoLockMinutes = m_vaultAutoLock->value();
     a.logDirectory = m_logDir->text().trimmed();

@@ -28,6 +28,8 @@ public:
 
     // Names of all valid saved sessions, sorted case-insensitively.
     QStringList names() const;
+    // Loads every valid saved session in a single directory pass.
+    QList<SessionConfig> loadAll() const;
     bool contains(const QString &name) const;
     std::optional<SessionConfig> load(const QString &name) const;
     // Validates the name, then writes (replacing any earlier file). On failure

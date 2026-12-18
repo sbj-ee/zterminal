@@ -63,8 +63,8 @@ Behavioural reference: README "Features" and the sections it links. Summary:
 | Safe paste | Multi-line paste confirmation; C0 (except tab/newlines), DEL, C1, ESC stripped | `core/PasteGuard`, `app/PasteConfirmDialog` |
 | Titles | OSC 0/2 cut at 4 KB; control and bidi formatting characters removed; window title `zterminal <ver> — <session>` | `core/WindowTitle` |
 | Find | Ctrl+Shift+F over scrollback + screen; case, regex, wrap, highlight all, count | `core/TerminalSearch`, `app/FindBar` |
-| Saved sessions | One INI per session; never a password | `core/SessionStore` |
-| Session import/export | JSON `format: zterminal-sessions`, `formatVersion` 1; imports are untrusted: review dialog, ssh-option allowlist, "Use stored password" switched off, unreviewed imports marked unapproved | `core/SessionExport`, `app/ImportReviewDialog` |
+| Saved sessions | One INI per session; never a password. Optional `session/folder` (nested path of any depth), `session/tags`, `session/favorite` (1.11.0); shown in a folder tree with filter, Quick Connect (`Ctrl+Shift+K`) and folder/bulk actions | `core/SessionStore`, `core/SessionIndex`, `app/SessionDialog`, `app/QuickConnectDialog` |
+| Session import/export | JSON `format: zterminal-sessions`, `formatVersion` 2 (writes `folder`, `tags`, `favorite`, `folderColors`; reads 1 and 2); imports are untrusted: review dialog, ssh-option allowlist, "Use stored password" switched off, unreviewed imports marked unapproved | `core/SessionExport`, `app/ImportReviewDialog` |
 | Session groups | Named ordered list of saved sessions opened as tabs (stagger, focus tab, new/this window); `zt --group` | `core/GroupStore`, `app/Group*` |
 | Password vault | Optional; Argon2id + XChaCha20-Poly1305 (libsodium); passwords bound to the real target; SSH via `zterminal-askpass` over a private one-shot Unix socket; serial "Send Stored Login" | `core/Vault*`, `core/SecureBuffer`, `core/AskpassServer`, `askpass/`, `app/Vault*` |
 | Session logging | Plain text, escapes stripped, full-screen programs omitted, paused at password prompts | `core/SessionLog`, `core/LogTextFilter` |
@@ -223,7 +223,7 @@ builds.
 
 ### 4.7 Session import (untrusted input)
 
-Import parses `zterminal-sessions` JSON (`formatVersion` 1), shows every
+Import parses `zterminal-sessions` JSON (`formatVersion` 1 or 2), shows every
 session's real target, jump host, extra options and replacements in
 `ImportReviewDialog`, and refuses extra ssh arguments outside the allowlist in
 README "Importing sessions" (e.g. `ProxyCommand`,
@@ -604,7 +604,8 @@ that directory on both platforms.
 | File | Format | Notes |
 |---|---|---|
 | `<ini>/zterminal/zterminal.ini` | QSettings INI (org `zterminal`, app `zterminal`) | Global preferences: `appearance/*`, `clipboard/*`, `logging/*`, `mouse/*`, `terminal/scrollbackLines`, `updates/checkOnStartup`, `vault/autoLock*`, `view/menuBarVisible` (see `app/AppSettings.cpp`); watched with `QFileSystemWatcher` so all windows apply changes |
-| `<config>/zterminal/sessions/<name>.ini` | INI, owner-only | `[session]` name/type/approved/autoReconnect, `[ssh]` host/user/port/keyFile/jumpHost/extraArgs/keepalive*/authFromVault/credentialProfile, `[serial]` device/baud/data/parity/stop/flow/delays/localEcho/loginUser/enterSends, `[appearance]` per-session scheme/font. Never a password |
+| `<config>/zterminal/folders.ini` | INI, owner-only | `[colors]` percent-encoded folder path = palette color id (1.11.0) |
+| `<config>/zterminal/sessions/<name>.ini` | INI, owner-only | `[session]` name/type/approved/autoReconnect/folder/tags/favorite, `[ssh]` host/user/port/keyFile/jumpHost/extraArgs/keepalive*/authFromVault/credentialProfile, `[serial]` device/baud/data/parity/stop/flow/delays/localEcho/loginUser/enterSends, `[appearance]` per-session scheme/font. Never a password |
 | `<config>/zterminal/groups/<name>.ini` | INI, owner-only | `[group]` name, `version=1`, `openIn`, `staggerMs` (0–5000, default 250), `focusIndex`; `[member]` array of session names |
 | `<config>/zterminal/vault.bin` | binary (§4.5) | plus `vault.bin.lock` (`flock` for read-modify-write across processes) and `vault.bin.pending-deletions` |
 | `<config>/zterminal/update-state.ini` | INI | last check time, skipped version |

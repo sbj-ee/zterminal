@@ -14,6 +14,8 @@ add_library(zterminal_core STATIC
   RestoreFile.cpp RestoreFile.hpp
   Session.cpp Session.hpp
   SessionStore.cpp SessionStore.hpp
+  SessionIndex.cpp SessionIndex.hpp
+  FolderColor.cpp FolderColor.hpp
   SessionExport.cpp SessionExport.hpp
   Group.hpp GroupStore.cpp GroupStore.hpp
   SerialBackend.cpp SerialBackend.hpp

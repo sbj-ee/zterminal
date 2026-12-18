@@ -35,6 +35,7 @@ private:
     QFontComboBox *m_font = nullptr;
     QSpinBox *m_fontSize = nullptr;
     QComboBox *m_scheme = nullptr;
+    QCheckBox *m_showTabDots = nullptr;
     QSpinBox *m_scrollback = nullptr;
     QSpinBox *m_vaultAutoLock = nullptr;
     QCheckBox *m_checkUpdates = nullptr;

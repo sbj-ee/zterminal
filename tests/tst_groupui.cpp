@@ -702,8 +702,7 @@ private slots:
     {
         local({QStringLiteral("x"), QStringLiteral("y")});
         auto pickY = [](SessionDialog &dlg) {
-            auto *list = child<QListWidget>(&dlg, "sessionList");
-            list->setCurrentItem(list->findItems(QStringLiteral("y"), Qt::MatchExactly).first());
+            QVERIFY(dlg.selectSession(QStringLiteral("y")));
         };
         auto reseed = [this]() {
             QVERIFY(groups.save(group(QStringLiteral("lab"), {QStringLiteral("x"), QStringLiteral("y")})));
@@ -746,8 +745,7 @@ private slots:
         {
             // A session no group uses gets the plain confirmation (no groups question).
             SessionDialog dlg(store, SessionConfig{});
-            auto *list = child<QListWidget>(&dlg, "sessionList");
-            list->setCurrentItem(list->findItems(QStringLiteral("x"), Qt::MatchExactly).first());
+            QVERIFY(dlg.selectSession(QStringLiteral("x")));
             QVERIFY(groups.removeSessionRef(QStringLiteral("x")).size() == 2); // lab and other
             QString text;
             answerBox(QMessageBox::Yes, &text);

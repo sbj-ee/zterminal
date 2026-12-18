@@ -428,7 +428,7 @@ private slots:
 
         const QByteArray json = sessionsToExportJson({ssh, serial, local});
         QVERIFY(json.contains(R"("format": "zterminal-sessions")") || json.contains(R"("format":"zterminal-sessions")"));
-        QVERIFY(json.contains(R"("formatVersion": 1)") || json.contains(R"("formatVersion":1)"));
+        QVERIFY(json.contains(R"("formatVersion": 2)") || json.contains(R"("formatVersion":2)"));
         // Secrets must never appear — even if someone stuffed one into a field name elsewhere.
         const QByteArray lower = json.toLower();
         QVERIFY(!lower.contains("password\":"));

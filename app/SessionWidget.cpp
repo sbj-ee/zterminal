@@ -584,7 +584,7 @@ QStringList SessionWidget::prepareStoredPasswordFor(bool mayPrompt, SessionConfi
             note(QStringLiteral("credential profile is missing (deleted?); ssh will ask for the password"));
             return {};
         }
-        if (const QString scopeErr = credprofiles::checkScope(*profile, cfg); !scopeErr.isEmpty()) {
+        if (const QString scopeErr = credprofiles::checkScope(*profile, cfg, cfg.folder); !scopeErr.isEmpty()) {
             note(scopeErr + QStringLiteral("; password not sent, ssh will ask for it"));
             return {};
         }

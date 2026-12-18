@@ -24,6 +24,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QTreeView>
 #include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
@@ -171,8 +172,7 @@ private slots:
     {
         QVERIFY(store.save(ssh(QStringLiteral("core-sw1"), QStringLiteral("10.0.0.1"))));
         SessionDialog d(store, SessionConfig{});
-        auto *list = child<QListWidget>(&d, "sessionList");
-        QCOMPARE(list->count(), 1);
+        QCOMPARE(d.visibleSessionCount(), 1);
 
         // Local shell, SSH and (since 0.3.0) Serial are all selectable.
         auto *type = child<QComboBox>(&d, "type");
@@ -185,7 +185,7 @@ private slots:
         QVERIFY(!child<QWidget>(&d, "sshGroup")->isEnabled());
 
         // Load
-        list->setCurrentRow(0);
+        QVERIFY(d.selectSession(QStringLiteral("core-sw1")));
         QCOMPARE(child<QLineEdit>(&d, "name")->text(), QStringLiteral("core-sw1"));
         child<QPushButton>(&d, "load")->click();
         QCOMPARE(child<QLineEdit>(&d, "host")->text(), QStringLiteral("10.0.0.1"));
@@ -201,8 +201,8 @@ private slots:
         child<QPushButton>(&d, "save")->click();
         QCOMPARE(store.names(), (QStringList{QStringLiteral("core-sw1"), QStringLiteral("edge-rtr")}));
         QCOMPARE(store.load(QStringLiteral("edge-rtr"))->jumpHost, QStringLiteral("sbj@vertex"));
-        QCOMPARE(list->count(), 2);
-        QCOMPARE(list->currentItem()->text(), QStringLiteral("edge-rtr"));
+        QCOMPARE(d.visibleSessionCount(), 2);
+        QCOMPARE(d.currentSessionName(), QStringLiteral("edge-rtr"));
 
         // Invalid input is refused with a reason, nothing written.
         child<QLineEdit>(&d, "name")->setText(QStringLiteral("evil"));
@@ -216,11 +216,11 @@ private slots:
         QVERIFY(!d.saveCurrent());
 
         // Delete
-        list->setCurrentRow(0);
+        QVERIFY(d.selectSession(QStringLiteral("core-sw1")));
         answerBox(QStringLiteral("deleteSession"), QStringLiteral("Delete"));
         child<QPushButton>(&d, "delete")->click();
         QCOMPARE(store.names(), QStringList{QStringLiteral("edge-rtr")});
-        QCOMPARE(list->count(), 1);
+        QCOMPARE(d.visibleSessionCount(), 1);
     }
 
     void overridesRoundTripThroughDialog()
@@ -348,8 +348,7 @@ private slots:
             if (!d) {
                 return false;
             }
-            auto *list = child<QListWidget>(d, "sessionList");
-            list->setCurrentRow(0);
+            d->selectSession(QStringLiteral("core-sw1"));
             d->loadSelected();
             d->openSession();
             return true;
@@ -481,8 +480,7 @@ private slots:
         s.approved = false;
         QVERIFY(store.save(s));
         SessionDialog d(store, SessionConfig{});
-        auto *list = child<QListWidget>(&d, "sessionList");
-        list->setCurrentRow(0);
+        QVERIFY(d.selectSession(QStringLiteral("pending")));
         QVERIFY(d.loadSelected());
         QVERIFY(d.errorText().contains(QStringLiteral("not approved")));
         QVERIFY(!d.openSession());
@@ -500,8 +498,7 @@ private slots:
         QVERIFY(store.save(ssh(QStringLiteral("alpha"), QStringLiteral("a.example"))));
         QVERIFY(store.save(ssh(QStringLiteral("beta"), QStringLiteral("b.example"))));
         SessionDialog d(store, SessionConfig{});
-        auto *list = child<QListWidget>(&d, "sessionList");
-        list->setCurrentItem(list->findItems(QStringLiteral("beta"), Qt::MatchExactly).first());
+        QVERIFY(d.selectSession(QStringLiteral("beta")));
         QCOMPARE(child<QLineEdit>(&d, "name")->text(), QStringLiteral("beta")); // name only: the form is still blank
 
         QString asked;
@@ -543,7 +540,7 @@ private slots:
     {
         QVERIFY(store.save(ssh(QStringLiteral("keep"), QStringLiteral("k.example"))));
         SessionDialog d(store, SessionConfig{});
-        child<QListWidget>(&d, "sessionList")->setCurrentRow(0);
+        QVERIFY(d.selectSession(QStringLiteral("keep")));
         QString asked;
         answerBox(QStringLiteral("deleteSession"), QStringLiteral("Cancel"), &asked);
         QVERIFY(!d.deleteSelected());
@@ -641,8 +638,7 @@ private slots:
         vm.lock();
 
         SessionDialog d(store, SessionConfig{});
-        auto *list = child<QListWidget>(&d, "sessionList");
-        list->setCurrentRow(0);
+        QVERIFY(d.selectSession(QStringLiteral("doomed")));
         QString asked;
         answerBox(QStringLiteral("deleteSession"), QStringLiteral("Delete"), &asked);
         QVERIFY(d.deleteSelected());
@@ -685,10 +681,7 @@ private slots:
         QVERIFY(vaultbind::storeSecret(vm.vault(), *src, SecureBuffer::fromQString(QStringLiteral("s3cret"))));
 
         SessionDialog d(store, SessionConfig{});
-        auto *list = child<QListWidget>(&d, "sessionList");
-        const auto items = list->findItems(QStringLiteral("core-sw1"), Qt::MatchExactly);
-        QVERIFY(!items.isEmpty());
-        list->setCurrentItem(items.front());
+        QVERIFY(d.selectSession(QStringLiteral("core-sw1")));
 
         // Cancel leaves everything as it is.
         answerRename(QStringLiteral("nope"), false);
@@ -725,7 +718,7 @@ private slots:
         QCOMPARE(vaultbind::check(vm.vault(), renamed), vaultbind::Status::Match);
         QCOMPARE(groups.load(QStringLiteral("lab"))->members,
                  (QStringList{QStringLiteral("lab sw/1"), QStringLiteral("keep"), QStringLiteral("lab sw/1")}));
-        QCOMPARE(list->currentItem()->text(), QStringLiteral("lab sw/1"));
+        QCOMPARE(d.currentSessionName(), QStringLiteral("lab sw/1"));
         vm.lock();
     }
 
@@ -745,8 +738,7 @@ private slots:
         vm.lock();
 
         SessionDialog d(store, SessionConfig{});
-        auto *list = child<QListWidget>(&d, "sessionList");
-        list->setCurrentRow(0);
+        QVERIFY(d.selectSession(QStringLiteral("locked")));
         answerRename(QStringLiteral("unlocked"));
         QVERIFY(d.renameSelected());
         QVERIFY(store.contains(QStringLiteral("unlocked")));
@@ -774,11 +766,8 @@ private slots:
         SessionDialog d(store, SessionConfig{});
         d.show();
         QVERIFY(QTest::qWaitForWindowExposed(&d));
-        auto *list = child<QListWidget>(&d, "sessionList");
-        const auto alpha = list->findItems(QStringLiteral("alpha"), Qt::MatchExactly);
-        QVERIFY(!alpha.isEmpty());
-        list->setCurrentItem(alpha.front());
-        QVERIFY(list->findChild<QShortcut *>(QStringLiteral("renameSessionShortcut")));
+        QVERIFY(d.selectSession(QStringLiteral("alpha")));
+        QVERIFY(child<QTreeView>(&d, "sessionList")->findChild<QShortcut *>(QStringLiteral("renameSessionShortcut")));
 
         // Right-click menu: Rename, Duplicate, Delete (inspect without exec,
         // so the test cannot hang on a modal menu).
@@ -794,15 +783,11 @@ private slots:
         QCOMPARE(store.load(QStringLiteral("alpha copy"))->host, QStringLiteral("a.example.com"));
         QVERIFY(store.contains(QStringLiteral("alpha"))); // original kept
         // Duplicate the original again: the next free name is numbered.
-        const auto alphaAgain = list->findItems(QStringLiteral("alpha"), Qt::MatchExactly);
-        QVERIFY(!alphaAgain.isEmpty());
-        list->setCurrentItem(alphaAgain.front());
+        QVERIFY(d.selectSession(QStringLiteral("alpha")));
         QVERIFY(d.duplicateSelected());
         QVERIFY(store.contains(QStringLiteral("alpha copy 2")));
 
-        const auto copy = list->findItems(QStringLiteral("alpha copy"), Qt::MatchExactly);
-        QVERIFY(!copy.isEmpty());
-        list->setCurrentItem(copy.front());
+        QVERIFY(d.selectSession(QStringLiteral("alpha copy")));
         answerBox(QStringLiteral("deleteSession"), QStringLiteral("Delete"));
         QVERIFY(d.deleteSelected());
         QVERIFY(!store.contains(QStringLiteral("alpha copy")));
@@ -823,7 +808,7 @@ private slots:
         QVERIFY(store.save(s));
         QVERIFY(vaultbind::storeSecret(vm.vault(), s, SecureBuffer::fromQString(QStringLiteral("copied"))));
         SessionDialog d(store, SessionConfig{});
-        child<QListWidget>(&d, "sessionList")->setCurrentRow(0);
+        QVERIFY(d.selectSession(QStringLiteral("src")));
         QVERIFY(d.duplicateSelected());
         auto copy = store.load(QStringLiteral("src copy"));
         QVERIFY(copy);
@@ -839,9 +824,7 @@ private slots:
 
         // While locked, the copy does not claim a stored password.
         SessionDialog d2(store, SessionConfig{});
-        const auto items = child<QListWidget>(&d2, "sessionList")->findItems(QStringLiteral("src"), Qt::MatchExactly);
-        QVERIFY(!items.isEmpty());
-        child<QListWidget>(&d2, "sessionList")->setCurrentItem(items.front());
+        QVERIFY(d2.selectSession(QStringLiteral("src")));
         QVERIFY(d2.duplicateSelected());
         auto lockedCopy = store.load(QStringLiteral("src copy 2"));
         QVERIFY(lockedCopy);
