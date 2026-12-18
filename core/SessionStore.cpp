@@ -30,6 +30,9 @@ std::optional<SessionConfig> readFile(const QString &path)
     fallback.chop(kSuffix.size());
     s.name = f.value(QStringLiteral("session/name"), QUrl::fromPercentEncoding(fallback.toUtf8())).toString();
     s.type = SessionConfig::typeFromString(f.value(QStringLiteral("session/type")).toString());
+    s.folder = normalizeFolderPath(f.value(QStringLiteral("session/folder")).toString());
+    s.tags = parseTagsString(f.value(QStringLiteral("session/tags")).toString());
+    s.favorite = f.value(QStringLiteral("session/favorite"), false).toBool();
     s.host = f.value(QStringLiteral("ssh/host")).toString();
     s.user = f.value(QStringLiteral("ssh/user")).toString();
     s.port = f.value(QStringLiteral("ssh/port"), 22).toInt();
@@ -95,20 +98,32 @@ QString SessionStore::filePathFor(const QString &name) const
     return m_dir + QLatin1Char('/') + enc + kSuffix;
 }
 
+QList<SessionConfig> SessionStore::loadAll() const
+{
+    QList<SessionConfig> out;
+    const QDir d(m_dir);
+    for (const QString &file : d.entryList({QStringLiteral("*.ini")}, QDir::Files | QDir::Readable)) {
+        const QString fullPath = d.filePath(file);
+        auto s = readFile(fullPath);
+        if (s && validateSessionName(s->name).isEmpty() && filePathFor(s->name) == fullPath) {
+            out.append(std::move(*s));
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const SessionConfig &a, const SessionConfig &b) {
+        const int c = QString::compare(a.name, b.name, Qt::CaseInsensitive);
+        return c != 0 ? c < 0 : a.name < b.name;
+    });
+    return out;
+}
+
 QStringList SessionStore::names() const
 {
     QStringList out;
-    const QDir d(m_dir);
-    for (const QString &file : d.entryList({QStringLiteral("*.ini")}, QDir::Files | QDir::Readable)) {
-        const auto s = readFile(d.filePath(file));
-        if (s && validateSessionName(s->name).isEmpty() && filePathFor(s->name) == d.filePath(file)) {
-            out << s->name;
-        }
+    const QList<SessionConfig> all = loadAll();
+    out.reserve(all.size());
+    for (const SessionConfig &s : all) {
+        out << s.name;
     }
-    std::sort(out.begin(), out.end(), [](const QString &a, const QString &b) {
-        const int c = QString::compare(a, b, Qt::CaseInsensitive);
-        return c != 0 ? c < 0 : a < b;
-    });
     return out;
 }
 
@@ -150,6 +165,17 @@ bool SessionStore::save(const SessionConfig &s, QString *error) const
         f.clear();
         f.setValue(QStringLiteral("session/name"), s.name);
         f.setValue(QStringLiteral("session/type"), SessionConfig::typeToString(s.type));
+        const QString normFolder = normalizeFolderPath(s.folder);
+        if (!normFolder.isEmpty()) {
+            f.setValue(QStringLiteral("session/folder"), normFolder);
+        }
+        const QString normTags = formatTagsString(s.tags);
+        if (!normTags.isEmpty()) {
+            f.setValue(QStringLiteral("session/tags"), normTags);
+        }
+        if (s.favorite) {
+            f.setValue(QStringLiteral("session/favorite"), true);
+        }
         if (s.type == SessionConfig::Type::Ssh) {
             f.setValue(QStringLiteral("ssh/host"), s.host);
             f.setValue(QStringLiteral("ssh/user"), s.user);

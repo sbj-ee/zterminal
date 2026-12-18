@@ -3,7 +3,9 @@
 #include "MouseSettings.hpp"
 
 #include <QFont>
+#include <QIcon>
 #include <QString>
+#include <QStringList>
 
 class QSettings;
 
@@ -36,6 +38,9 @@ struct AppSettings {
     // and confirm pastes that contain a line break.
     bool trimCopiedWhitespace = true;
     bool confirmMultilinePaste = true;
+    // Subtle colored dot on terminal tabs inherited from the session's folder color.
+    bool showFolderTabDots = true;
+    static constexpr int kMaxRecentSessions = 20;
 
     static constexpr int kDefaultFontSize = 11;
     static QString defaultFontFamily();
@@ -49,6 +54,19 @@ struct AppSettings {
     void save(QSettings &s) const;
     // Path of the default settings file (watched so open windows pick up changes).
     static QString filePath();
+
+    // Recently opened saved sessions (MRU order, deduplicated, capped at kMaxRecentSessions).
+    static QStringList recentSessions();
+    static void recordRecentSession(const QString &name);
+    static void removeRecentSession(const QString &name);
+    static void renameRecentSession(const QString &oldName, const QString &newName);
+
+    // Saved expand/collapse state for the SessionDialog folder tree.
+    static QStringList expandedFolders();
+    static void saveExpandedFolders(const QStringList &folders);
+
+    // Small anti-aliased colored circle icon for folder tree items and tabs.
+    static QIcon folderColorDotIcon(const QString &colorId, int px = 10);
 
     bool operator==(const AppSettings &o) const;
     bool operator!=(const AppSettings &o) const { return !(*this == o); }

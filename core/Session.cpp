@@ -168,7 +168,8 @@ SessionConfig::Type SessionConfig::typeFromString(const QString &s)
 
 bool SessionConfig::operator==(const SessionConfig &o) const
 {
-    return name == o.name && type == o.type && host == o.host && user == o.user && port == o.port
+    return name == o.name && type == o.type && folder == o.folder && tags == o.tags && favorite == o.favorite
+        && host == o.host && user == o.user && port == o.port
         && keyFile == o.keyFile && jumpHost == o.jumpHost && extraArgs == o.extraArgs
         && serialDevice == o.serialDevice && baudRate == o.baudRate && dataBits == o.dataBits
         && parity == o.parity && stopBits == o.stopBits && flowControl == o.flowControl
@@ -387,10 +388,75 @@ QStringList notableSessionSettings(const SessionConfig &s)
     if (s.autoReconnect) {
         out << QStringLiteral("reconnects automatically");
     }
+    if (!s.folder.isEmpty()) {
+        out << QStringLiteral("folder: %1").arg(s.folder);
+    }
+    if (!s.tags.isEmpty()) {
+        out << QStringLiteral("tags: %1").arg(s.tags.join(QStringLiteral(", ")));
+    }
     if (s.autoLog) {
         out << QStringLiteral("starts logging automatically");
     }
     return out;
+}
+
+QString normalizeFolderPath(const QString &path)
+{
+    QString s = path;
+    s.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    QStringList clean;
+    for (QString part : s.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+        part = part.trimmed();
+        if (part.isEmpty() || part == QLatin1String(".") || part == QLatin1String("..")) {
+            continue;
+        }
+        QString safe;
+        safe.reserve(part.size());
+        for (const QChar c : part) {
+            if (c.category() != QChar::Other_Control) {
+                safe.append(c);
+            }
+        }
+        safe = safe.trimmed();
+        if (!safe.isEmpty() && safe != QLatin1String(".") && safe != QLatin1String("..")) {
+            clean << safe;
+        }
+    }
+    return clean.join(QLatin1Char('/'));
+}
+
+QStringList normalizeTags(const QStringList &tags)
+{
+    QStringList out;
+    QStringList seenLower;
+    for (const QString &raw : tags) {
+        QString safe;
+        for (const QChar c : raw) {
+            if (c.category() != QChar::Other_Control && c != QLatin1Char(',')) {
+                safe.append(c);
+            }
+        }
+        safe = safe.trimmed();
+        if (safe.isEmpty()) {
+            continue;
+        }
+        const QString lower = safe.toLower();
+        if (!seenLower.contains(lower)) {
+            seenLower << lower;
+            out << safe;
+        }
+    }
+    return out;
+}
+
+QStringList parseTagsString(const QString &csv)
+{
+    return normalizeTags(csv.split(QLatin1Char(','), Qt::SkipEmptyParts));
+}
+
+QString formatTagsString(const QStringList &tags)
+{
+    return normalizeTags(tags).join(QStringLiteral(", "));
 }
 
 QString validateSessionName(const QString &name)

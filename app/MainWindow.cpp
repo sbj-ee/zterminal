@@ -5,6 +5,7 @@
 #include "GroupOpener.hpp"
 #include "GroupPicker.hpp"
 #include "PreferencesDialog.hpp"
+#include "QuickConnectDialog.hpp"
 #include "ThemeEditorDialog.hpp"
 #include "Pty.hpp"
 #include "SerialBackend.hpp"
@@ -185,6 +186,9 @@ void MainWindow::buildMenus()
     connect(addAct(file, QStringLiteral("openSavedSession"), QStringLiteral("&Open Saved Session\u2026"),
                    QKS(QStringLiteral("Ctrl+Shift+O"))),
             &QAction::triggered, this, [this]() { showSessionDialog(true); });
+    connect(addAct(file, QStringLiteral("quickConnect"), QStringLiteral("&Quick Connect\u2026"),
+                   QKS(QStringLiteral("Ctrl+Shift+K"))),
+            &QAction::triggered, this, &MainWindow::showQuickConnect);
     connect(addAct(file, QStringLiteral("saveSession"), QStringLiteral("&Save Session\u2026"),
                    QKS(QStringLiteral("Ctrl+Shift+S"))),
             &QAction::triggered, this, &MainWindow::saveSessionInteractive);
@@ -446,6 +450,9 @@ SessionWidget *MainWindow::addTab(const LaunchRequest &request, const QStringLis
     });
     connect(s, &SessionWidget::contextMenuRequested, this, [this](const QPoint &p) { m_contextMenu->popup(p); });
     const int i = m_tabs->addTab(s, s->sessionName());
+    if (const auto &saved = s->savedSession(); saved && !saved->name.isEmpty()) {
+        AppSettings::recordRecentSession(saved->name);
+    }
     updateTabText(s);
     if (activate) {
         m_tabs->setCurrentIndex(i);
@@ -531,6 +538,16 @@ void MainWindow::updateTabText(SessionWidget *s)
                               + (s->isLogging() ? QStringLiteral("\u25CF ") : QString()) + s->sessionName());
     m_tabs->setTabToolTip(i, makeWindowTitle(s->sessionName(), s->terminal()->title())
                                  + (s->isLogging() ? QStringLiteral(" [REC]") : QString()));
+    QIcon tabIcon;
+    if (m_settings.showFolderTabDots) {
+        if (const auto &saved = s->savedSession(); saved && !saved->folder.isEmpty()) {
+            const QString cid = m_folderColors.effectiveColorFor(saved->folder);
+            if (!cid.isEmpty()) {
+                tabIcon = AppSettings::folderColorDotIcon(cid, 10);
+            }
+        }
+    }
+    m_tabs->setTabIcon(i, tabIcon);
 }
 
 void MainWindow::onCurrentTabChanged()
@@ -598,7 +615,13 @@ std::optional<SessionConfig> MainWindow::currentSessionConfig(QString *why) cons
 
 bool MainWindow::saveCurrentSessionAs(const QString &name, QString *error)
 {
-    return currentSession()->saveAs(name, error); // titleChanged updates tab + window
+    const bool ok = currentSession()->saveAs(name, error); // titleChanged updates tab + window
+    if (ok) {
+        if (const auto cfg = m_store.load(name)) {
+            m_index.noteSaved(*cfg);
+        }
+    }
+    return ok;
 }
 
 // ---- window ----
@@ -607,6 +630,7 @@ void MainWindow::applySettings()
 {
     for (int i = 0; i < m_tabs->count(); ++i) {
         sessionAt(i)->applySettings(m_settings);
+        updateTabText(sessionAt(i));
     }
     VaultManager::instance().setAutoLockMinutes(m_settings.vaultAutoLockMinutes);
     if (SessionWidget *s = currentSession()) {
@@ -865,6 +889,25 @@ void MainWindow::showGroupDialog()
     }
 }
 
+void MainWindow::showQuickConnect()
+{
+    m_index.ensureLoaded();
+    QuickConnectDialog dlg(m_index, m_folderColors, this);
+    if (dlg.exec() == QDialog::Accepted && !dlg.chosen().isEmpty()) {
+        const auto cfg = m_store.load(dlg.chosen());
+        if (!cfg) {
+            m_index.noteRemoved(dlg.chosen());
+            QMessageBox::warning(this, QStringLiteral("Quick Connect"),
+                                 QStringLiteral("Session \"%1\" no longer exists.").arg(dlg.chosen()));
+            return;
+        }
+        QString err;
+        if (!openInNewTab(*cfg, &err)) {
+            QMessageBox::warning(this, QStringLiteral("Quick Connect"), err);
+        }
+    }
+}
+
 void MainWindow::showGroupPicker()
 {
     GroupPicker picker(m_groups, this);
@@ -931,11 +974,28 @@ void MainWindow::showSessionDialog(bool focusSaved)
     }
     SessionDialog dlg(m_store, initial, this);
     if (focusSaved) {
-        dlg.findChild<QWidget *>(QStringLiteral("sessionList"))->setFocus();
+        if (auto *f = dlg.findChild<QWidget *>(QStringLiteral("sessionFilter"))) {
+            f->setFocus();
+        } else if (auto *l = dlg.findChild<QWidget *>(QStringLiteral("sessionList"))) {
+            l->setFocus();
+        }
     }
-    if (dlg.exec() == QDialog::Accepted) {
+    const int res = dlg.exec();
+    m_index.reload();
+    for (int i = 0; i < m_tabs->count(); ++i) {
+        updateTabText(sessionAt(i));
+    }
+    if (res == QDialog::Accepted) {
         QString err;
-        if (!openInNewTab(dlg.config(), &err)) {
+        if (!dlg.folderSessionsToOpen().isEmpty()) {
+            GroupConfig g;
+            g.name = QStringLiteral("Folder");
+            g.sessions = dlg.folderSessionsToOpen();
+            g.openInNewWindow = false;
+            if (!GroupOpener::open(g, this, &err)) {
+                QMessageBox::warning(this, QStringLiteral("Open Folder"), err);
+            }
+        } else if (!openInNewTab(dlg.config(), &err)) {
             QMessageBox::warning(this, QStringLiteral("Open Session"), err);
         }
     }

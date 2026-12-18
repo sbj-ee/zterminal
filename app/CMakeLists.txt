@@ -8,6 +8,8 @@ add_library(zterminal_ui STATIC
   ThemeEditorDialog.cpp ThemeEditorDialog.hpp
   AppSettings.cpp AppSettings.hpp
   SessionDialog.cpp SessionDialog.hpp
+  SessionTreeModel.cpp SessionTreeModel.hpp
+  QuickConnectDialog.cpp QuickConnectDialog.hpp
   VaultManager.cpp VaultManager.hpp
   VaultDialogs.cpp VaultDialogs.hpp
   CredentialProfilesDialog.cpp CredentialProfilesDialog.hpp

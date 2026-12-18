@@ -3,6 +3,7 @@
 #include "GroupStore.hpp"
 
 #include "SessionExport.hpp"
+#include "SessionTreeModel.hpp"
 
 #include "AppSettings.hpp"
 #include "ImportReviewDialog.hpp"
@@ -35,7 +36,10 @@
 #include <QInputDialog>
 #include <QAction>
 #include <QLineEdit>
-#include <QListWidget>
+#include <QHeaderView>
+#include <QItemSelectionModel>
+#include <QSet>
+#include <QTreeView>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -71,6 +75,8 @@ QLineEdit *secretEdit(const char *name)
 SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &initial, QWidget *parent)
     : QDialog(parent)
     , m_store(store)
+    , m_colors(FolderColorStore::besides(store))
+    , m_index(store)
 {
     setWindowTitle(QStringLiteral("zterminal Sessions"));
     setObjectName(QStringLiteral("sessionDialog"));
@@ -80,11 +86,40 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
     auto *savedLayout = new QVBoxLayout(savedBox);
     m_name = lineEdit("name", QStringLiteral("Session name"));
     savedLayout->addWidget(m_name);
-    m_list = new QListWidget;
-    m_list->setObjectName(QStringLiteral("sessionList"));
-    m_list->setMinimumWidth(190);
-    m_list->setContextMenuPolicy(Qt::CustomContextMenu);
-    savedLayout->addWidget(m_list, 1);
+    auto *filterRow = new QHBoxLayout;
+    m_filter = lineEdit("sessionFilter", QStringLiteral("Filter by name, host, folder, or tag\u2026"));
+    m_filter->setClearButtonEnabled(true);
+    m_expandAll = new QPushButton(QStringLiteral("+"));
+    m_expandAll->setObjectName(QStringLiteral("expandAll"));
+    m_expandAll->setToolTip(QStringLiteral("Expand all folders"));
+    m_expandAll->setAutoDefault(false);
+    m_expandAll->setFixedWidth(28);
+    m_collapseAll = new QPushButton(QStringLiteral("\u2212"));
+    m_collapseAll->setObjectName(QStringLiteral("collapseAll"));
+    m_collapseAll->setToolTip(QStringLiteral("Collapse all folders"));
+    m_collapseAll->setAutoDefault(false);
+    m_collapseAll->setFixedWidth(28);
+    filterRow->addWidget(m_filter, 1);
+    filterRow->addWidget(m_expandAll);
+    filterRow->addWidget(m_collapseAll);
+    savedLayout->addLayout(filterRow);
+
+    m_model = new SessionTreeModel(this);
+    m_proxy = new SessionFilterProxyModel(this);
+    m_proxy->setSourceModel(m_model);
+    m_tree = new QTreeView;
+    m_tree->setObjectName(QStringLiteral("sessionList"));
+    m_tree->setModel(m_proxy);
+    m_tree->setHeaderHidden(true);
+    m_tree->setUniformRowHeights(true);
+    m_tree->setMinimumWidth(230);
+    m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    m_tree->setDragEnabled(true);
+    m_tree->setAcceptDrops(true);
+    m_tree->setDropIndicatorShown(true);
+    m_tree->setDragDropMode(QAbstractItemView::InternalMove);
+    m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
+    savedLayout->addWidget(m_tree, 1);
     auto *savedButtons = new QHBoxLayout;
     m_load = new QPushButton(QStringLiteral("&Load"));
     m_save = new QPushButton(QStringLiteral("&Save"));
@@ -126,6 +161,15 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
     m_type->addItem(QStringLiteral("SSH"), SessionConfig::typeToString(SessionConfig::Type::Ssh));
     m_type->addItem(QStringLiteral("Serial"), SessionConfig::typeToString(SessionConfig::Type::Serial));
     typeForm->addRow(QStringLiteral("Type:"), m_type);
+    auto *orgRow = new QHBoxLayout;
+    m_folder = lineEdit("sessionFolder", QStringLiteral("Optional, e.g. RegionA/Site01"));
+    m_favorite = new QCheckBox(QStringLiteral("Favorite"));
+    m_favorite->setObjectName(QStringLiteral("sessionFavorite"));
+    orgRow->addWidget(m_folder, 1);
+    orgRow->addWidget(m_favorite);
+    typeForm->addRow(QStringLiteral("Folder:"), orgRow);
+    m_tags = lineEdit("sessionTags", QStringLiteral("Optional tags, comma-separated"));
+    typeForm->addRow(QStringLiteral("Tags:"), m_tags);
     m_autoLog = new QCheckBox(QStringLiteral("Log this session to a file automatically"));
     m_autoLog->setObjectName(QStringLiteral("autoLog"));
     m_autoLog->setToolTip(QStringLiteral("Starts Session > Start Logging when the session opens "
@@ -372,19 +416,56 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
     connect(m_delete, &QPushButton::clicked, this, &SessionDialog::deleteSelected);
     connect(m_export, &QPushButton::clicked, this, &SessionDialog::exportSessions);
     connect(m_import, &QPushButton::clicked, this, &SessionDialog::importSessions);
-    connect(m_list, &QListWidget::currentTextChanged, this, [this](const QString &t) {
-        if (!t.isEmpty()) {
-            m_name->setText(t);
-        }
-        updateEnabled();
-    });
-    connect(m_list, &QListWidget::itemDoubleClicked, this, [this]() {
-        if (loadSelected()) {
-            openSession();
+    connect(m_filter, &QLineEdit::textChanged, this, &SessionDialog::onFilterChanged);
+    connect(m_expandAll, &QPushButton::clicked, this, [this]() {
+        m_tree->expandAll();
+        if (!m_filtering) {
+            m_savedExpanded = collectExpandedFolders();
+            AppSettings::saveExpandedFolders(m_savedExpanded);
         }
     });
-    connect(m_list, &QListWidget::customContextMenuRequested, this, &SessionDialog::showListMenu);
-    auto *renameShortcut = new QShortcut(QKeySequence(Qt::Key_F2), m_list);
+    connect(m_collapseAll, &QPushButton::clicked, this, [this]() {
+        m_tree->collapseAll();
+        if (!m_filtering) {
+            m_savedExpanded.clear();
+            AppSettings::saveExpandedFolders({});
+        }
+    });
+    connect(m_tree, &QTreeView::expanded, this, [this]() {
+        if (!m_filtering) {
+            m_savedExpanded = collectExpandedFolders();
+            AppSettings::saveExpandedFolders(m_savedExpanded);
+        }
+    });
+    connect(m_tree, &QTreeView::collapsed, this, [this]() {
+        if (!m_filtering) {
+            m_savedExpanded = collectExpandedFolders();
+            AppSettings::saveExpandedFolders(m_savedExpanded);
+        }
+    });
+    connect(m_tree->selectionModel(), &QItemSelectionModel::currentChanged, this,
+            [this](const QModelIndex &, const QModelIndex &) {
+                const QString n = currentSessionName();
+                if (!n.isEmpty()) {
+                    m_name->setText(n);
+                }
+                updateEnabled();
+            });
+    connect(m_tree->selectionModel(), &QItemSelectionModel::selectionChanged, this,
+            [this]() { updateEnabled(); });
+    connect(m_tree, &QTreeView::doubleClicked, this, [this](const QModelIndex &idx) {
+        if (idx.isValid() && !idx.data(SessionTreeModel::SessionNameRole).toString().isEmpty()) {
+            if (loadSelected()) {
+                openSession();
+            }
+        }
+    });
+    connect(m_tree, &QTreeView::customContextMenuRequested, this, &SessionDialog::showListMenu);
+    connect(m_model, &SessionTreeModel::sessionsDroppedToFolder, this,
+            [this](const QStringList &names, const QString &folder) {
+                moveSessionsToFolder(names, folder);
+            });
+    auto *renameShortcut = new QShortcut(QKeySequence(Qt::Key_F2), m_tree);
     renameShortcut->setObjectName(QStringLiteral("renameSessionShortcut"));
     renameShortcut->setContext(Qt::WidgetShortcut);
     connect(renameShortcut, &QShortcut::activated, this, &SessionDialog::renameSelected);
@@ -417,6 +498,7 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
     connect(m_keepInterval, &QSpinBox::valueChanged, this, &SessionDialog::updatePreview);
     connect(m_keepCount, &QSpinBox::valueChanged, this, &SessionDialog::updatePreview);
 
+    m_savedExpanded = AppSettings::expandedFolders();
     setConfig(initial);
     if (m_store.contains(initial.name)) {
         m_loadedName = initial.name;
@@ -427,14 +509,173 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
 
 void SessionDialog::refreshList(const QString &select)
 {
-    const QSignalBlocker block(m_list);
-    m_list->clear();
-    m_list->addItems(m_store.names());
-    const auto found = m_list->findItems(select, Qt::MatchExactly);
-    if (!found.isEmpty()) {
-        m_list->setCurrentItem(found.front());
+    if (!m_filtering && m_model->rowCount() > 0) {
+        m_savedExpanded = collectExpandedFolders();
+    }
+    const QSignalBlocker block(m_tree->selectionModel());
+    m_model->rebuild(m_index, m_colors, AppSettings::recentSessions());
+    if (m_filtering) {
+        m_tree->expandAll();
+    } else {
+        applyExpandedFolders(m_savedExpanded);
+    }
+    if (!select.isEmpty()) {
+        selectSession(select);
     }
     updateEnabled();
+}
+
+void SessionDialog::onFilterChanged(const QString &text)
+{
+    const bool nowFiltering = !text.trimmed().isEmpty();
+    if (nowFiltering && !m_filtering) {
+        m_savedExpanded = collectExpandedFolders();
+    }
+    m_filtering = nowFiltering;
+    m_proxy->setFilterQuery(text);
+    if (m_filtering) {
+        m_tree->expandAll();
+    } else {
+        m_tree->collapseAll();
+        applyExpandedFolders(m_savedExpanded);
+    }
+    updateEnabled();
+}
+
+QStringList SessionDialog::collectExpandedFolders() const
+{
+    QStringList out;
+    auto walk = [&](const QModelIndex &parent, auto &&self) -> void {
+        const int rows = m_proxy->rowCount(parent);
+        for (int r = 0; r < rows; ++r) {
+            const QModelIndex idx = m_proxy->index(r, 0, parent);
+            if (m_tree->isExpanded(idx)) {
+                const auto kind = static_cast<SessionTreeModel::NodeKind>(
+                    idx.data(SessionTreeModel::NodeKindRole).toInt());
+                if (kind == SessionTreeModel::NodeKind::Folder) {
+                    out << idx.data(SessionTreeModel::FolderPathRole).toString();
+                } else if (kind == SessionTreeModel::NodeKind::VirtualFavorites) {
+                    out << QStringLiteral("::favorites");
+                } else if (kind == SessionTreeModel::NodeKind::VirtualRecents) {
+                    out << QStringLiteral("::recents");
+                }
+            }
+            if (m_proxy->rowCount(idx) > 0) {
+                self(idx, self);
+            }
+        }
+    };
+    walk({}, walk);
+    return out;
+}
+
+void SessionDialog::applyExpandedFolders(const QStringList &folders)
+{
+    const QSet<QString> wanted(folders.constBegin(), folders.constEnd());
+    auto walk = [&](const QModelIndex &parent, auto &&self) -> void {
+        const int rows = m_proxy->rowCount(parent);
+        for (int r = 0; r < rows; ++r) {
+            const QModelIndex idx = m_proxy->index(r, 0, parent);
+            const auto kind = static_cast<SessionTreeModel::NodeKind>(
+                idx.data(SessionTreeModel::NodeKindRole).toInt());
+            bool expand = false;
+            if (kind == SessionTreeModel::NodeKind::Folder) {
+                expand = wanted.contains(idx.data(SessionTreeModel::FolderPathRole).toString());
+            } else if (kind == SessionTreeModel::NodeKind::VirtualFavorites) {
+                expand = wanted.contains(QStringLiteral("::favorites"));
+            } else if (kind == SessionTreeModel::NodeKind::VirtualRecents) {
+                expand = wanted.contains(QStringLiteral("::recents"));
+            }
+            if (expand) {
+                m_tree->setExpanded(idx, true);
+            }
+            if (m_proxy->rowCount(idx) > 0) {
+                self(idx, self);
+            }
+        }
+    };
+    walk({}, walk);
+}
+
+bool SessionDialog::selectSession(const QString &name)
+{
+    const QModelIndex srcIdx = m_model->indexForSession(name);
+    if (!srcIdx.isValid()) {
+        return false;
+    }
+    const QModelIndex proxyIdx = m_proxy->mapFromSource(srcIdx);
+    if (!proxyIdx.isValid()) {
+        return false;
+    }
+    for (QModelIndex p = proxyIdx.parent(); p.isValid(); p = p.parent()) {
+        m_tree->expand(p);
+    }
+    m_tree->setCurrentIndex(proxyIdx);
+    m_tree->scrollTo(proxyIdx);
+    return true;
+}
+
+QString SessionDialog::currentSessionName() const
+{
+    const QModelIndex idx = m_tree->currentIndex();
+    if (!idx.isValid()) {
+        return {};
+    }
+    return idx.data(SessionTreeModel::SessionNameRole).toString();
+}
+
+QString SessionDialog::currentFolderPath() const
+{
+    const QModelIndex idx = m_tree->currentIndex();
+    if (!idx.isValid()) {
+        return {};
+    }
+    const auto kind = static_cast<SessionTreeModel::NodeKind>(
+        idx.data(SessionTreeModel::NodeKindRole).toInt());
+    return kind == SessionTreeModel::NodeKind::Folder
+        ? idx.data(SessionTreeModel::FolderPathRole).toString()
+        : QString();
+}
+
+QStringList SessionDialog::selectedSessionNames() const
+{
+    QStringList out;
+    QSet<QString> seen;
+    for (const QModelIndex &idx : m_tree->selectionModel()->selectedRows()) {
+        const QString n = idx.data(SessionTreeModel::SessionNameRole).toString();
+        if (!n.isEmpty() && !seen.contains(n)) {
+            seen.insert(n);
+            out << n;
+        }
+    }
+    if (out.isEmpty()) {
+        const QString cur = currentSessionName();
+        if (!cur.isEmpty()) {
+            out << cur;
+        }
+    }
+    return out;
+}
+
+int SessionDialog::visibleSessionCount() const
+{
+    int count = 0;
+    auto walk = [&](const QModelIndex &parent, auto &&self) -> void {
+        const int rows = m_proxy->rowCount(parent);
+        for (int r = 0; r < rows; ++r) {
+            const QModelIndex idx = m_proxy->index(r, 0, parent);
+            const auto kind = static_cast<SessionTreeModel::NodeKind>(
+                idx.data(SessionTreeModel::NodeKindRole).toInt());
+            if (kind == SessionTreeModel::NodeKind::Session
+                && !idx.data(SessionTreeModel::IsVirtualChildRole).toBool()) {
+                ++count;
+            } else if (kind == SessionTreeModel::NodeKind::Folder) {
+                self(idx, self);
+            }
+        }
+    };
+    walk({}, walk);
+    return count;
 }
 
 void SessionDialog::refreshProfiles(const QString &selectId)
@@ -499,8 +740,9 @@ void SessionDialog::updateEnabled()
     if (hasProfile) {
         m_sshPassword->clear();
     }
-    m_load->setEnabled(m_list->currentItem() != nullptr);
-    m_delete->setEnabled(m_list->currentItem() != nullptr);
+    const bool hasSession = !currentSessionName().isEmpty();
+    m_load->setEnabled(hasSession);
+    m_delete->setEnabled(hasSession || !selectedSessionNames().isEmpty());
 }
 
 void SessionDialog::updatePreview()
@@ -542,6 +784,9 @@ SessionConfig SessionDialog::config() const
     SessionConfig c;
     c.name = m_name->text().trimmed();
     c.type = SessionConfig::typeFromString(m_type->currentData().toString());
+    c.folder = normalizeFolderPath(m_folder->text());
+    c.tags = parseTagsString(m_tags->text());
+    c.favorite = m_favorite->isChecked();
     c.autoLog = m_autoLog->isChecked();
     c.autoReconnect = m_autoReconnect->isChecked();
     if (c.type == SessionConfig::Type::Ssh) {
@@ -582,6 +827,9 @@ void SessionDialog::setConfig(const SessionConfig &s)
 {
     m_name->setText(s.name);
     m_type->setCurrentIndex(std::max(0, m_type->findData(SessionConfig::typeToString(s.type))));
+    m_folder->setText(s.folder);
+    m_tags->setText(formatTagsString(s.tags));
+    m_favorite->setChecked(s.favorite);
     m_autoLog->setChecked(s.autoLog);
     m_autoReconnect->setChecked(s.autoReconnect);
     m_keepInterval->setValue(s.keepaliveInterval);
@@ -639,14 +887,14 @@ void SessionDialog::refreshPorts()
 
 bool SessionDialog::loadSelected()
 {
-    QListWidgetItem *item = m_list->currentItem();
-    if (!item) {
+    const QString name = currentSessionName();
+    if (name.isEmpty()) {
         setError(QStringLiteral("Select a saved session to load."));
         return false;
     }
-    const auto s = m_store.load(item->text());
+    const auto s = m_store.load(name);
     if (!s) {
-        setError(QStringLiteral("Can't read session \"%1\".").arg(item->text()));
+        setError(QStringLiteral("Can't read session \"%1\".").arg(name));
         return false;
     }
     setConfig(*s);
@@ -696,6 +944,7 @@ bool SessionDialog::saveCurrent()
         setError(err);
         return false;
     }
+    m_index.noteSaved(c);
     m_loadedName = c.name;
     setError({});
     refreshList(c.name);
@@ -760,38 +1009,110 @@ void SessionDialog::fillListMenu(QMenu *menu)
 
 void SessionDialog::showListMenu(const QPoint &pos)
 {
-    if (!m_list->itemAt(pos) && !m_list->currentItem()) {
+    const QModelIndex under = m_tree->indexAt(pos);
+    if (under.isValid() && !m_tree->selectionModel()->isSelected(under)) {
+        m_tree->setCurrentIndex(under);
+    }
+    const QModelIndex cur = under.isValid() ? under : m_tree->currentIndex();
+    if (!cur.isValid()) {
         return;
     }
-    if (QListWidgetItem *under = m_list->itemAt(pos)) {
-        m_list->setCurrentItem(under);
-    }
-    if (!m_list->currentItem()) {
+    const auto kind = static_cast<SessionTreeModel::NodeKind>(
+        cur.data(SessionTreeModel::NodeKindRole).toInt());
+
+    if (kind == SessionTreeModel::NodeKind::Folder) {
+        const QString folderPath = cur.data(SessionTreeModel::FolderPathRole).toString();
+        const QStringList folderSessions = m_index.sessionsInFolder(folderPath, true);
+        QMenu menu(this);
+        menu.setObjectName(QStringLiteral("folderContextMenu"));
+        QAction *openTabs = menu.addAction(QStringLiteral("&Open Folder as Tabs (%1)").arg(folderSessions.size()));
+        openTabs->setObjectName(QStringLiteral("openFolderAsTabs"));
+        openTabs->setEnabled(!folderSessions.isEmpty());
+        menu.addSeparator();
+        QMenu *colorMenu = menu.addMenu(QStringLiteral("Folder &Color"));
+        colorMenu->setObjectName(QStringLiteral("folderColorMenu"));
+        const QString currentColor = m_colors.colorFor(folderPath);
+        for (const FolderColorOption &opt : folderColorPalette()) {
+            QAction *ca = colorMenu->addAction(AppSettings::folderColorDotIcon(opt.id, 10), opt.label);
+            ca->setCheckable(true);
+            ca->setChecked(opt.id == currentColor);
+            ca->setData(opt.id);
+        }
+        QAction *renameFolder = menu.addAction(QStringLiteral("&Rename / Move Folder\u2026"));
+        renameFolder->setObjectName(QStringLiteral("renameFolder"));
+        QAction *bulkFolder = menu.addAction(QStringLiteral("&Bulk Edit Sessions in Folder\u2026"));
+        bulkFolder->setObjectName(QStringLiteral("bulkEditFolder"));
+        bulkFolder->setEnabled(!folderSessions.isEmpty());
+        QAction *chosen = menu.exec(m_tree->viewport()->mapToGlobal(pos));
+        if (!chosen) {
+            return;
+        }
+        if (chosen == openTabs) {
+            openFolderAsTabs(folderPath);
+        } else if (chosen == renameFolder) {
+            renameFolderInteractive(folderPath);
+        } else if (chosen == bulkFolder) {
+            showBulkEditDialog(folderSessions, QStringLiteral("folder \"%1\"").arg(folderPath));
+        } else if (chosen->parent() == colorMenu) {
+            QString err;
+            if (!m_colors.setColor(folderPath, chosen->data().toString(), &err)) {
+                setError(err);
+            } else {
+                setError({});
+                m_colors.mergeColors(doc->folderColors);
+    m_index.reload();
+    refreshList();
+            }
+        }
         return;
     }
+
+    const QStringList sel = selectedSessionNames();
+    if (sel.isEmpty()) {
+        return;
+    }
+
     QMenu menu(this);
     menu.setObjectName(QStringLiteral("sessionListMenu"));
-    fillListMenu(&menu);
-    QAction *chosen = menu.exec(m_list->mapToGlobal(pos));
-    QAction *rename = menu.findChild<QAction *>(QStringLiteral("renameSession"));
-    QAction *dup = menu.findChild<QAction *>(QStringLiteral("duplicateSession"));
-    QAction *del = menu.findChild<QAction *>(QStringLiteral("deleteSessionMenu"));
-    if (chosen == rename) {
-        renameSelected();
-    } else if (chosen == dup) {
-        duplicateSelected();
-    } else if (chosen == del) {
-        deleteSelected();
+    if (sel.size() == 1) {
+        fillListMenu(&menu);
+        menu.addSeparator();
+        QAction *fav = menu.addAction(QStringLiteral("Toggle &Favorite"));
+        fav->setObjectName(QStringLiteral("toggleFavorite"));
+        QAction *move = menu.addAction(QStringLiteral("&Move to Folder\u2026"));
+        move->setObjectName(QStringLiteral("moveToFolder"));
+        QAction *chosen = menu.exec(m_tree->viewport()->mapToGlobal(pos));
+        if (chosen == menu.findChild<QAction *>(QStringLiteral("renameSession"))) {
+            renameSelected();
+        } else if (chosen == menu.findChild<QAction *>(QStringLiteral("duplicateSession"))) {
+            duplicateSelected();
+        } else if (chosen == menu.findChild<QAction *>(QStringLiteral("deleteSessionMenu"))) {
+            deleteSelected();
+        } else if (chosen == fav) {
+            toggleFavoriteSelected();
+        } else if (chosen == move) {
+            moveSelectedInteractive(sel);
+        }
+    } else {
+        QAction *move = menu.addAction(QStringLiteral("&Move %1 Sessions to Folder\u2026").arg(sel.size()));
+        move->setObjectName(QStringLiteral("moveToFolder"));
+        QAction *bulk = menu.addAction(QStringLiteral("&Bulk Edit %1 Sessions\u2026").arg(sel.size()));
+        bulk->setObjectName(QStringLiteral("bulkEditSessions"));
+        QAction *chosen = menu.exec(m_tree->viewport()->mapToGlobal(pos));
+        if (chosen == move) {
+            moveSelectedInteractive(sel);
+        } else if (chosen == bulk) {
+            showBulkEditDialog(sel, QStringLiteral("%1 selected sessions").arg(sel.size()));
+        }
     }
 }
 
 bool SessionDialog::renameSelected()
 {
-    QListWidgetItem *item = m_list->currentItem();
-    if (!item) {
+    const QString oldName = currentSessionName();
+    if (oldName.isEmpty()) {
         return false;
     }
-    const QString oldName = item->text();
     QInputDialog dlg(this);
     dlg.setObjectName(QStringLiteral("renameSession"));
     dlg.setWindowTitle(QStringLiteral("Rename Session"));
@@ -865,6 +1186,8 @@ bool SessionDialog::renameSelected()
     if (m_name->text() == oldName) {
         m_name->setText(newName);
     }
+    m_index.noteRenamed(oldName, newName);
+    AppSettings::renameRecentSession(oldName, newName);
     refreshList(newName);
     // The session itself is renamed; a group that couldn't be updated still
     // names the old session and would fail to open it, so say which.
@@ -892,11 +1215,10 @@ QString uniqueCopyName(const SessionStore &store, const QString &name)
 
 bool SessionDialog::duplicateSelected()
 {
-    QListWidgetItem *item = m_list->currentItem();
-    if (!item) {
+    const QString name = currentSessionName();
+    if (name.isEmpty()) {
         return false;
     }
-    const QString name = item->text();
     auto src = m_store.load(name);
     if (!src) {
         setError(m_store.unknownSessionMessage(name));
@@ -924,6 +1246,7 @@ bool SessionDialog::duplicateSelected()
         setError(QStringLiteral("Can't duplicate \"%1\": copying its stored password failed.").arg(name));
         return false;
     }
+    m_index.noteSaved(copy);
     setError({});
     refreshList(copyName);
     return true;
@@ -931,11 +1254,10 @@ bool SessionDialog::duplicateSelected()
 
 bool SessionDialog::deleteSelected()
 {
-    QListWidgetItem *item = m_list->currentItem();
-    if (!item) {
+    const QString name = currentSessionName();
+    if (name.isEmpty()) {
         return false;
     }
-    const QString name = item->text();
     const std::optional<SessionConfig> old = m_store.load(name);
     // Groups list sessions by name: offer to drop this one from them too.
     const GroupStore groups = GroupStore::besides(m_store);
@@ -985,6 +1307,8 @@ bool SessionDialog::deleteSelected()
     if (prune) {
         groups.removeSessionRef(name);
     }
+    m_index.noteRemoved(name);
+    AppSettings::removeRecentSession(name);
     if (m_loadedName == name) {
         m_loadedName.clear();
     }
@@ -1011,7 +1335,7 @@ bool SessionDialog::exportSessions()
     const QMap<QString, QString> profileNames = VaultManager::instance().isUnlocked()
         ? credprofiles::idToNameMap(VaultManager::instance().vault())
         : QMap<QString, QString>{};
-    if (!exportSessionsToFile(m_store, path, &err, profileNames)) {
+    if (!exportSessionsToFile(m_store, path, &err, profileNames, m_colors.allColors())) {
         setError(err);
         return false;
     }
@@ -1180,6 +1504,281 @@ bool SessionDialog::openSession()
     setError({});
     accept();
     return true;
+}
+
+int SessionDialog::moveSessionsToFolder(const QStringList &names, const QString &targetFolder)
+{
+    const QString norm = normalizeFolderPath(targetFolder);
+    int moved = 0;
+    QStringList failed;
+    for (const QString &name : names) {
+        auto s = m_store.load(name);
+        if (!s || s->folder == norm) {
+            continue;
+        }
+        s->folder = norm;
+        if (m_store.save(*s)) {
+            m_index.noteSaved(*s);
+            if (m_loadedName == name) {
+                m_folder->setText(norm);
+            }
+            ++moved;
+        } else {
+            failed << name;
+        }
+    }
+    if (!failed.isEmpty()) {
+        setError(QStringLiteral("Could not move: %1").arg(failed.join(QStringLiteral(", "))));
+    } else {
+        setError({});
+    }
+    if (moved > 0) {
+        refreshList(names.size() == 1 ? names.first() : QString());
+    }
+    return moved;
+}
+
+int SessionDialog::renameFolderSubtree(const QString &oldFolder, const QString &newFolder)
+{
+    const QString oldNorm = normalizeFolderPath(oldFolder);
+    const QString newNorm = normalizeFolderPath(newFolder);
+    if (oldNorm.isEmpty() || oldNorm == newNorm) {
+        return 0;
+    }
+    const QString oldSlash = oldNorm + QLatin1Char('/');
+    const QStringList affected = m_index.sessionsInFolder(oldNorm, true);
+    int moved = 0;
+    for (const QString &name : affected) {
+        auto s = m_store.load(name);
+        if (!s) {
+            continue;
+        }
+        if (s->folder == oldNorm) {
+            s->folder = newNorm;
+        } else if (s->folder.startsWith(oldSlash)) {
+            const QString tail = s->folder.mid(oldSlash.size());
+            s->folder = newNorm.isEmpty() ? tail : (newNorm + QLatin1Char('/') + tail);
+        }
+        if (m_store.save(*s)) {
+            m_index.noteSaved(*s);
+            if (m_loadedName == name) {
+                m_folder->setText(s->folder);
+            }
+            ++moved;
+        }
+    }
+    m_colors.renamePrefix(oldNorm, newNorm);
+    refreshList();
+    return moved;
+}
+
+int SessionDialog::applyBulkEdit(const QStringList &names, const BulkEditSpec &spec)
+{
+    int updated = 0;
+    QStringList failed;
+    for (const QString &name : names) {
+        auto s = m_store.load(name);
+        if (!s) {
+            continue;
+        }
+        bool changed = false;
+        if (s->type == SessionConfig::Type::Ssh) {
+            if (spec.setCredentialProfile) {
+                s->credentialProfile = spec.credentialProfile;
+                if (!s->credentialProfile.isEmpty()) {
+                    s->useStoredPassword = false;
+                }
+                changed = true;
+            }
+            if (spec.setUsername) {
+                s->user = spec.username;
+                changed = true;
+            }
+            if (spec.setJumpHost) {
+                s->jumpHost = spec.jumpHost;
+                changed = true;
+            }
+        }
+        if (spec.setTags) {
+            if (spec.appendTags) {
+                QStringList merged = s->tags;
+                merged.append(spec.tags);
+                s->tags = normalizeTags(merged);
+            } else {
+                s->tags = normalizeTags(spec.tags);
+            }
+            changed = true;
+        }
+        if (!changed) {
+            continue;
+        }
+        if (m_store.save(*s)) {
+            m_index.noteSaved(*s);
+            if (m_loadedName == name) {
+                setConfig(*s);
+            }
+            ++updated;
+        } else {
+            failed << name;
+        }
+    }
+    if (!failed.isEmpty()) {
+        setError(QStringLiteral("Could not update: %1").arg(failed.join(QStringLiteral(", "))));
+    } else {
+        setError({});
+    }
+    if (updated > 0) {
+        refreshList();
+    }
+    return updated;
+}
+
+bool SessionDialog::openFolderAsTabs(const QString &folderPath)
+{
+    const QStringList sessions = m_index.sessionsInFolder(folderPath, true);
+    if (sessions.isEmpty()) {
+        return false;
+    }
+    if (sessions.size() > kFolderOpenConfirmThreshold) {
+        QMessageBox box(this);
+        box.setObjectName(QStringLiteral("confirmOpenFolder"));
+        box.setIcon(QMessageBox::Question);
+        box.setWindowTitle(QStringLiteral("Open Folder as Tabs"));
+        box.setText(QStringLiteral("Open %1 sessions from \"%2\" as tabs?").arg(sessions.size()).arg(folderPath));
+        box.setInformativeText(QStringLiteral("Opening many tabs at once can take a moment."));
+        QPushButton *yes = box.addButton(QStringLiteral("&Open %1 Tabs").arg(sessions.size()), QMessageBox::AcceptRole);
+        yes->setObjectName(QStringLiteral("confirmOpenFolderYes"));
+        QPushButton *cancel = box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(cancel);
+        box.exec();
+        if (box.clickedButton() != yes) {
+            return false;
+        }
+    }
+    m_openFolderSessions = sessions;
+    accept();
+    return true;
+}
+
+void SessionDialog::toggleFavoriteSelected()
+{
+    const QString name = currentSessionName();
+    if (name.isEmpty()) {
+        return;
+    }
+    auto s = m_store.load(name);
+    if (!s) {
+        return;
+    }
+    s->favorite = !s->favorite;
+    if (m_store.save(*s)) {
+        m_index.noteSaved(*s);
+        if (m_loadedName == name) {
+            m_favorite->setChecked(s->favorite);
+        }
+        refreshList(name);
+    }
+}
+
+void SessionDialog::moveSelectedInteractive(const QStringList &names)
+{
+    QInputDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("moveToFolderDialog"));
+    dlg.setWindowTitle(QStringLiteral("Move to Folder"));
+    dlg.setLabelText(QStringLiteral("Folder path for %1 session(s) (leave empty for root):").arg(names.size()));
+    if (names.size() == 1) {
+        if (const auto s = m_index.get(names.first())) {
+            dlg.setTextValue(s->folder);
+        }
+    }
+    dlg.setOkButtonText(QStringLiteral("&Move"));
+    if (dlg.exec() == QDialog::Accepted) {
+        moveSessionsToFolder(names, dlg.textValue());
+    }
+}
+
+void SessionDialog::renameFolderInteractive(const QString &oldFolder)
+{
+    QInputDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("renameFolderDialog"));
+    dlg.setWindowTitle(QStringLiteral("Rename / Move Folder"));
+    dlg.setLabelText(QStringLiteral("New path for folder \"%1\" (leave empty to move to root):").arg(oldFolder));
+    dlg.setTextValue(oldFolder);
+    dlg.setOkButtonText(QStringLiteral("&Rename"));
+    if (dlg.exec() == QDialog::Accepted) {
+        renameFolderSubtree(oldFolder, dlg.textValue());
+    }
+}
+
+void SessionDialog::showBulkEditDialog(const QStringList &names, const QString &scopeLabel)
+{
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("bulkEditDialog"));
+    dlg.setWindowTitle(QStringLiteral("Bulk Edit Sessions"));
+    auto *v = new QVBoxLayout(&dlg);
+    auto *hdr = new QLabel(QStringLiteral("Apply checked fields to %1 (%2 session(s)):").arg(scopeLabel).arg(names.size()));
+    hdr->setWordWrap(true);
+    v->addWidget(hdr);
+
+    auto *form = new QFormLayout;
+    auto *chkProfile = new QCheckBox(QStringLiteral("Credential profile:"));
+    auto *cmbProfile = new QComboBox;
+    cmbProfile->addItem(QStringLiteral("(None)"), QString());
+    if (VaultManager::instance().isUnlocked()) {
+        for (const CredentialProfile &p : credprofiles::list(VaultManager::instance().vault())) {
+            cmbProfile->addItem(p.name, p.id);
+        }
+    }
+    cmbProfile->setEnabled(false);
+    connect(chkProfile, &QCheckBox::toggled, cmbProfile, &QWidget::setEnabled);
+    form->addRow(chkProfile, cmbProfile);
+
+    auto *chkUser = new QCheckBox(QStringLiteral("SSH username:"));
+    auto *edUser = new QLineEdit;
+    edUser->setPlaceholderText(QStringLiteral("Leave empty to clear"));
+    edUser->setEnabled(false);
+    connect(chkUser, &QCheckBox::toggled, edUser, &QWidget::setEnabled);
+    form->addRow(chkUser, edUser);
+
+    auto *chkJump = new QCheckBox(QStringLiteral("Jump host:"));
+    auto *edJump = new QLineEdit;
+    edJump->setPlaceholderText(QStringLiteral("Leave empty to clear"));
+    edJump->setEnabled(false);
+    connect(chkJump, &QCheckBox::toggled, edJump, &QWidget::setEnabled);
+    form->addRow(chkJump, edJump);
+
+    auto *chkTags = new QCheckBox(QStringLiteral("Tags:"));
+    auto *edTags = new QLineEdit;
+    edTags->setPlaceholderText(QStringLiteral("Comma-separated"));
+    edTags->setEnabled(false);
+    auto *chkAppendTags = new QCheckBox(QStringLiteral("Append to existing tags"));
+    chkAppendTags->setChecked(true);
+    chkAppendTags->setEnabled(false);
+    connect(chkTags, &QCheckBox::toggled, edTags, &QWidget::setEnabled);
+    connect(chkTags, &QCheckBox::toggled, chkAppendTags, &QWidget::setEnabled);
+    form->addRow(chkTags, edTags);
+    form->addRow(QString(), chkAppendTags);
+    v->addLayout(form);
+
+    auto *btns = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(btns, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(btns, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    v->addWidget(btns);
+
+    if (dlg.exec() != QDialog::Accepted) {
+        return;
+    }
+    BulkEditSpec spec;
+    spec.setCredentialProfile = chkProfile->isChecked();
+    spec.credentialProfile = cmbProfile->currentData().toString();
+    spec.setUsername = chkUser->isChecked();
+    spec.username = edUser->text().trimmed();
+    spec.setJumpHost = chkJump->isChecked();
+    spec.jumpHost = edJump->text().trimmed();
+    spec.setTags = chkTags->isChecked();
+    spec.tags = parseTagsString(edTags->text());
+    spec.appendTags = chkAppendTags->isChecked();
+    applyBulkEdit(names, spec);
 }
 
 } // namespace zterminal

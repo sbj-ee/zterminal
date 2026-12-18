@@ -16,6 +16,10 @@ struct SessionConfig {
 
     QString name;
     Type type = Type::LocalShell;
+    // Optional organization metadata (empty/false = root, uncluttered).
+    QString folder;      // arbitrary-depth path, e.g. "RegionA/Site01/Core"
+    QStringList tags;    // optional tags for filtering and Quick Connect
+    bool favorite = false;
 
     // SSH (run through the system `ssh`, argv built by buildSshCommand()).
     QString host;
@@ -105,6 +109,15 @@ QStringList notableSessionSettings(const SessionConfig &s);
 // usable as `zt <name>`: non-empty, no control characters, no leading '-',
 // no surrounding whitespace, not "ssh".
 QString validateSessionName(const QString &name);
+
+// Normalizes a folder path: trims, converts backslashes to '/', collapses
+// repeated slashes, strips leading/trailing slashes and '.'/'..'/control chars.
+QString normalizeFolderPath(const QString &path);
+// Normalizes tag lists: trims, drops empty/control-char items, deduplicates
+// case-insensitively while preserving order.
+QStringList normalizeTags(const QStringList &tags);
+QStringList parseTagsString(const QString &csv);
+QString formatTagsString(const QStringList &tags);
 
 // Per-field validation used to block ssh option injection.
 QString validateSshHost(const QString &host);

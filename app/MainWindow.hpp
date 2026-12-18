@@ -4,6 +4,8 @@
 #include "CommandLine.hpp"
 #include "GroupStore.hpp"
 #include "Session.hpp"
+#include "FolderColor.hpp"
+#include "SessionIndex.hpp"
 #include "SessionStore.hpp"
 #include "SessionWidget.hpp"
 
@@ -79,6 +81,8 @@ public:
     // File > New Session / Open Saved Session: opens the session dialog; the
     // chosen session opens in a new tab.
     void showSessionDialog(bool focusSaved);
+    // Ctrl+Shift+K: fuzzy quick-connect palette over all saved sessions.
+    void showQuickConnect();
     // File > Export / Import Sessions (JSON; no vault secrets).
     void exportSessionsInteractive();
     void importSessionsInteractive();
@@ -166,6 +170,8 @@ private:
     void updateLoggingUi();
 
     SessionStore m_store;
+    SessionIndex m_index{m_store};
+    FolderColorStore m_folderColors;
     GroupStore m_groups;
     Launcher m_launcher;
     AppSettings m_settings;
