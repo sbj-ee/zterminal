@@ -5,6 +5,7 @@
 #include <QFont>
 #include <QMimeData>
 #include <QSet>
+#include <QtGlobal>
 
 #include <algorithm>
 
@@ -373,9 +374,8 @@ bool SessionTreeModel::dropMimeData(const QMimeData *data, Qt::DropAction action
         if (!n) {
             return false;
         }
-        if (n->kind == NodeKind::Folder) {
-            targetFolder = n->folderPath;
-        } else if (n->kind == NodeKind::Session && !n->isVirtualChild) {
+        if (n->kind == NodeKind::Folder || (n->kind == NodeKind::Session && !n->isVirtualChild)) {
+            // Dropping onto a session targets the folder that holds it.
             targetFolder = n->folderPath;
         } else {
             return false;
@@ -430,7 +430,13 @@ void SessionFilterProxyModel::setFilterQuery(const QString &query)
         return;
     }
     m_query = trimmed;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    // beginFilterChange()/endFilterChange() exist since Qt 6.10; invalidateFilter() is deprecated in 6.13.
+    beginFilterChange();
+    endFilterChange(QSortFilterProxyModel::Direction::Rows);
+#else
     invalidateFilter();
+#endif
 }
 
 bool SessionFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const
