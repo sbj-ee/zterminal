@@ -8,6 +8,14 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.11.3 — 2026-12-19
+
+### Security
+- **Dependabot's action updates no longer merge themselves.** Minor and patch updates of the pinned GitHub Actions merged without review once CI passed. Those actions also run in the release jobs that build the packages, so a compromised update could have altered a package before it was signed. `dependabot-auto-merge.yml` is removed; every update now waits for review. The app itself is unchanged.
+
+### Documentation
+- README: "Current release" links to the latest GitHub Release instead of naming a version, which went stale with each release. `scripts/check-version.sh` no longer checks that line.
+
 ## 1.11.2 — 2026-12-19
 
 ### Security

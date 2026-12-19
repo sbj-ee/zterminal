@@ -6,10 +6,10 @@ A PuTTY-like terminal emulator for **Linux (amd64)** and **macOS Apple Silicon**
 built with C++20, Qt 6 Widgets, and
 [libvterm](https://www.leonerd.org.uk/code/libvterm/).
 
-**1.11.2** — local shell, SSH, and serial sessions with tabs, an encrypted password
+**1.11.3** — local shell, SSH, and serial sessions with tabs, an encrypted password
 vault, session logging, safe paste, Find, keepalive/reconnect, signed in-app
 updates, and brand colour themes with a theme editor. The version is shown in
-the window title (`zterminal 1.11.2 — <session>`), in Help → About and by
+the window title (`zterminal 1.11.3 — <session>`), in Help → About and by
 `zterminal --version`. Release history: [CHANGELOG.md](CHANGELOG.md). Design
 notes: [docs/PLAN.md](docs/PLAN.md). Build and release specification:
 [SPEC.md](SPEC.md).
@@ -453,10 +453,10 @@ or tab title.
 
 ## Status and known gaps
 
-Current release: **1.11.1** (tag `v1.11.1`). 1.7.5 (documentation only) was never tagged; its changes shipped in 1.7.6. 1.6.6–1.7.1 were never released
-separately (`v1.7.1` was tagged but its release build failed) and shipped in
-1.7.2. 1.6.3 and 1.6.4 were never tagged separately and shipped in 1.6.5. 1.5.1 (documentation only) was never tagged; its
-changes shipped in 1.6.0. What zterminal deliberately does not do (yet), from the
+Current release: see the
+[latest GitHub Release](https://github.com/sbj-ee/zterminal/releases/latest).
+Not every version is released on its own; [CHANGELOG.md](CHANGELOG.md) lists them
+all. What zterminal deliberately does not do (yet), from the
 design notes in [docs/PLAN.md](docs/PLAN.md):
 
 - **No split panes.** One session per tab; tabs only.
@@ -533,8 +533,8 @@ checks), plus an ASan/UBSan test run, clang-tidy on `core/`, `app/` and
 `askpass/`, and 60-second libFuzzer runs of the harnesses in `fuzz/`. A nightly
 workflow fuzzes each harness for 20 minutes (`fuzz-nightly.yml`).
 Pull requests must also raise the version (job **Version increase**, see
-[Version bumps](#version-bumps)). Dependabot updates the pinned GitHub Actions weekly; minor and patch updates
-merge themselves once CI passes.
+[Version bumps](#version-bumps)). Dependabot updates the pinned GitHub Actions weekly; every update
+waits for review and is merged by hand.
 
 ### Packages
 

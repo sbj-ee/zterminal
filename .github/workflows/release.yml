@@ -183,9 +183,8 @@ jobs:
       contents: write # gh release create
       actions: read   # gh run download
     # No "uses:" steps in this job, on purpose. An action runs on the same
-    # machine as the signing key below and could read it, and Dependabot's
-    # minor and patch action updates merge without review. gh comes with the
-    # runner image.
+    # machine as the signing key below and could read it. gh comes with
+    # the runner image.
     steps:
       - name: Download artifacts
         env:

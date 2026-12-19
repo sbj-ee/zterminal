@@ -10,9 +10,10 @@ updates:
     # so a bad or hijacked release has time to be noticed and pulled.
     cooldown:
       default-days: 7
-    # Minor and patch updates arrive together in one PR, which merges itself
-    # once CI passes (dependabot-auto-merge.yml). A major update gets a PR of
-    # its own and waits for review.
+    # Minor and patch updates arrive together in one PR; a major update
+    # gets a PR of its own. All of them wait for review, on purpose: actions
+    # run in the jobs that build the release packages, so a bad update could
+    # alter a package before it is signed. Don't auto-merge them.
     groups:
       actions:
         patterns: ["*"]
