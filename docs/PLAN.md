@@ -6,7 +6,7 @@
 > - **macOS Apple Silicon is supported** (added 2026-10-05; `.app` bundle and `.dmg`, built and tested in CI). The plan said Linux amd64 only; decisions 1 and 9 in §8 are superseded.
 > - **Releases are signed.** `SHA256SUMS` carries a minisign signature that the updater requires (releases after 1.0.x; see §7 and [RELEASING.md](RELEASING.md)). The plan listed this under "Later".
 > - **Theme editor and brand themes** (Boilermakers, Badgers, Packers) were added; see [THEMES.md](THEMES.md). Solarized Light, listed in §2, is not a built-in scheme.
-> - **Not built yet, although §2 and M6 describe them:** the OSC 52 clipboard option and the vttest/esctest conformance baseline.
+> - **Not built yet, although §2 and M6 describe them:** the vttest/esctest conformance baseline. (The OSC 52 clipboard write option arrived in 1.12.0, per session or tab.)
 >
 > Repo: `sbj-ee/zterminal` (public, MIT). The original planning mockup is [`mockup.png`](mockup.png) (a static drawing, not a build).
 

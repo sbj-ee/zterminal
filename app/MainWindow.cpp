@@ -329,6 +329,11 @@ void MainWindow::buildMenus()
             QMessageBox::warning(this, QStringLiteral("Start Logging"), err);
         }
     });
+    QAction *clipWrite = addAct(session, QStringLiteral("allowClipboardWrite"),
+                                QStringLiteral("Let Programs Set the Cl&ipboard"));
+    clipWrite->setCheckable(true);
+    clipWrite->setStatusTip(QStringLiteral("This tab only: programs may replace the clipboard (OSC 52), never read it"));
+    connect(clipWrite, &QAction::triggered, this, [this](bool on) { currentSession()->setClipboardWriteAllowed(on); });
     session->addSeparator();
     connect(addAct(session, QStringLiteral("clearScrollback"), QStringLiteral("&Clear Scrollback"),
                    QKS(QStringLiteral("Ctrl+Shift+X"))),
@@ -437,6 +442,12 @@ SessionWidget *MainWindow::addTab(const LaunchRequest &request, const QStringLis
         updateTabText(s);
         if (s == currentSession()) {
             updateLoggingUi();
+        }
+    });
+    connect(s, &SessionWidget::clipboardWriteAllowedChanged, this, &MainWindow::updateClipboardWriteUi);
+    connect(s, &SessionWidget::statusNote, this, [this, s](const QString &text) {
+        if (s == currentSession()) {
+            statusBar()->showMessage(text, 4000);
         }
     });
     connect(s, &SessionWidget::needsInputChanged, this, [this, s]() {
@@ -558,6 +569,7 @@ void MainWindow::onCurrentTabChanged()
     }
     updateSessionActions();
     updateLoggingUi();
+    updateClipboardWriteUi();
     for (QAction *a : m_schemeGroup->actions()) {
         a->setChecked(a->data().toString() == s->terminal()->colorScheme().id);
     }
@@ -649,6 +661,14 @@ void MainWindow::updateTitle()
     // Version + the active tab's session (+ program title, + [REC] while it logs).
     const QString t = makeWindowTitle(s->sessionName(), s->terminal()->title());
     setWindowTitle(s->isLogging() ? t + QStringLiteral(" [REC]") : t);
+}
+
+void MainWindow::updateClipboardWriteUi()
+{
+    SessionWidget *s = currentSession();
+    if (QAction *a = action(QStringLiteral("allowClipboardWrite"))) {
+        a->setChecked(s && s->clipboardWriteAllowed());
+    }
 }
 
 void MainWindow::updateLoggingUi()

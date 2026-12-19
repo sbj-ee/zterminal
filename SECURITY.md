@@ -45,6 +45,8 @@ for Updates) moves you to it.
   the privileged install step.
 - **Paste and titles:** bypassing the paste guard or bracketed-paste filtering,
   or escape-sequence injection through window titles.
+- **Clipboard (OSC 52):** program output reading the clipboard, or changing it
+  in a session where that isn't allowed.
 - **Session import and SSH arguments:** an imported session or `zt` argument
   that makes `ssh` run a command, load a library, or skip host-key checks.
 - **Release pipeline:** `.github/workflows/`, signing and provenance.

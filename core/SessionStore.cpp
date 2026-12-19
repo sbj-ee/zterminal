@@ -48,6 +48,7 @@ std::optional<SessionConfig> readFile(const QString &path)
     s.keepaliveInterval = f.value(QStringLiteral("ssh/keepaliveInterval"), d.keepaliveInterval).toInt();
     s.keepaliveCountMax = f.value(QStringLiteral("ssh/keepaliveCountMax"), d.keepaliveCountMax).toInt();
     s.autoReconnect = f.value(QStringLiteral("session/autoReconnect"), d.autoReconnect).toBool();
+    s.clipboardWrite = f.value(QStringLiteral("session/clipboardWrite"), d.clipboardWrite).toBool();
     s.serialDevice = f.value(QStringLiteral("serial/device")).toString();
     s.baudRate = f.value(QStringLiteral("serial/baudRate"), d.baudRate).toInt();
     s.dataBits = f.value(QStringLiteral("serial/dataBits"), d.dataBits).toInt();
@@ -194,6 +195,9 @@ bool SessionStore::save(const SessionConfig &s, QString *error) const
         }
         if (s.autoReconnect) {
             f.setValue(QStringLiteral("session/autoReconnect"), true);
+        }
+        if (s.clipboardWrite) {
+            f.setValue(QStringLiteral("session/clipboardWrite"), true);
         }
         if (!s.approved) {
             f.setValue(QStringLiteral("session/approved"), false); // imported, not reviewed yet

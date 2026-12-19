@@ -55,6 +55,9 @@ struct SessionConfig {
     // 2, 4, 8 ... 60 s. Off by default; serial ports always reopen when the
     // device comes back.
     bool autoReconnect = false;
+    // Programs in this session may set the clipboard (OSC 52 write). Off by
+    // default, and never taken from an import file.
+    bool clipboardWrite = false;
 
     // Optional per-session appearance overrides (empty / 0: use Preferences).
     QString fontFamily;

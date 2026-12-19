@@ -1813,10 +1813,14 @@ static int on_osc(int command, VTermStringFragment frag, void *user)
       return 1;
 
     case 52:
-      if(state->selection.callbacks)
+      if(state->selection.callbacks) {
         osc_selection(state, frag);
-
-      return 1;
+        return 1;
+      }
+      /* zterminal patch: without selection callbacks, hand OSC 52 to the
+       * fallback. osc_selection() loses the end of data split across reads
+       * and reports a split query as "clear". */
+      /* fallthrough */
 
     default:
       if(state->fallbacks && state->fallbacks->osc)

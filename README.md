@@ -6,10 +6,10 @@ A PuTTY-like terminal emulator for **Linux (amd64)** and **macOS Apple Silicon**
 built with C++20, Qt 6 Widgets, and
 [libvterm](https://www.leonerd.org.uk/code/libvterm/).
 
-**1.11.3** — local shell, SSH, and serial sessions with tabs, an encrypted password
+**1.12.0** — local shell, SSH, and serial sessions with tabs, an encrypted password
 vault, session logging, safe paste, Find, keepalive/reconnect, signed in-app
 updates, and brand colour themes with a theme editor. The version is shown in
-the window title (`zterminal 1.11.3 — <session>`), in Help → About and by
+the window title (`zterminal 1.12.0 — <session>`), in Help → About and by
 `zterminal --version`. Release history: [CHANGELOG.md](CHANGELOG.md). Design
 notes: [docs/PLAN.md](docs/PLAN.md). Build and release specification:
 [SPEC.md](SPEC.md).
@@ -447,6 +447,34 @@ paste can't end a bracketed paste early, inject escape sequences or send
 Ctrl-keys. Bracketed paste only tells the program the text was pasted; what it
 does with it is up to the program.
 
+### Letting programs set the clipboard (OSC 52)
+
+Programs such as tmux, vim and neovim can copy to the clipboard of the computer
+you sit at, even over ssh, with an escape sequence (OSC 52). zterminal ignores
+it unless you allow it:
+
+- for a saved session: **Let programs set the clipboard (OSC 52)** in the
+  session dialog (`session/clipboardWrite` in its INI file);
+- for the current tab only: Session → **Let Programs Set the Clipboard**.
+
+Turn it on only for hosts you trust. Any program there, or just showing a file
+that contains the sequence, can then replace what you are about to paste. To
+limit that:
+
+- Programs can never read or clear the clipboard.
+- Only the visible tab of the active window can change it, and the status bar
+  says so each time.
+- Control characters other than tab and line breaks are removed, and text that
+  isn't valid UTF-8 or is over 1 MiB is dropped whole.
+- An import file can't turn it on, and an export doesn't include it.
+
+In tmux, also `set -s set-clipboard on`, and check that
+`tmux info | grep Ms:` shows the capability; if it is missing, add
+`set -as terminal-features ',xterm-256color:clipboard'`. To try it:
+`printf '\033]52;c;%s\a' "$(printf hello | base64)"`, then paste.
+
+### Program titles
+
 Titles set by programs (OSC 0/2) are cut at 4 KB, and control and
 bidirectional formatting characters are removed before they reach the window
 or tab title.
@@ -463,8 +491,7 @@ design notes in [docs/PLAN.md](docs/PLAN.md):
 - **No hand-off to a running instance.** A zterminal started separately
   (`zt name` from a shell) is its own process and unlocks the vault on its own;
   tabs and windows opened from inside the app share one unlock.
-- **Not implemented:** OSC 52 clipboard write (OSC 52 read is never allowed),
-  OSC 8 hyperlinks and click-to-open URLs, sixel/kitty graphics, Telnet / raw
+- **Not implemented:** OSC 52 clipboard read (never allowed), OSC 8 hyperlinks and click-to-open URLs, sixel/kitty graphics, Telnet / raw
   TCP, PuTTY session import.
 - **macOS:** Apple Silicon only (macOS 14+); the app is ad-hoc signed, not
   Developer ID signed or notarized, so first launch needs right-click → Open.
@@ -581,7 +608,7 @@ separate Debian changelog or packaging file to edit: `cmake/Packaging.cmake`
   update logic (no widgets)
 - `app/` — Qt Widgets UI (`MainWindow`, `TerminalView`, Preferences, …)
 - `tests/` — Qt Test suites plus `colortest.sh`
-- `third_party/libvterm/` — bundled libvterm 0.3.3 (MIT) with fourteen local
+- `third_party/libvterm/` — bundled libvterm 0.3.3 (MIT) with fifteen local
   patches: thirteen fixes and faint/SGR 2 (see `third_party/libvterm/README.zterminal.md`)
 - `askpass/` — `zterminal-askpass` (`SSH_ASKPASS` helper)
 - `assets/icons/` — Zorro-Z PNG set (and macOS `.icns` input)

@@ -121,6 +121,7 @@ QJsonObject sessionToJson(const SessionConfig &s, const QMap<QString, QString> &
 
     putBoolIfTrue(o, "autoLog", s.autoLog);
     putBoolIfTrue(o, "autoReconnect", s.autoReconnect);
+    // clipboardWrite is left out on purpose: a permission, not portable data.
     putString(o, "fontFamily", s.fontFamily);
     putIntIfNotDefault(o, "fontSize", s.fontSize, 0);
     putString(o, "colorScheme", s.colorScheme);
@@ -366,6 +367,8 @@ SessionConfig sanitizeImportedSession(SessionConfig s, ImportApproval approval)
     // shared credential profile (which could send credentials to a new host).
     s.useStoredPassword = false;
     s.credentialProfile.clear();
+    // Nor let it allow a host to write the clipboard.
+    s.clipboardWrite = false;
     s.approved = approval == ImportApproval::Approved;
     return s;
 }
