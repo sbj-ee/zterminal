@@ -115,23 +115,21 @@ conversion of the release asset size.
 ## GitHub Actions
 
 - `permissions: contents: read` at the top of every workflow. Only the release
-  `publish` job and the Dependabot auto-merge job get `contents: write`. The
+  `publish` job gets `contents: write`. The
   release build jobs get `id-token: write` + `attestations: write` solely for
   provenance.
 - The release `publish` job, the only one that can read the signing key, uses
   no actions at all, only `run:` steps with the runner's own tools. An action
-  there could read the key, and Dependabot's minor and patch action updates
-  merge without review. Keep it that way: no `uses:` in that job.
+  there could read the key. Keep it that way: no `uses:` in that job.
 - Every action is pinned to a full commit SHA with the version in a comment.
-  Dependabot (`.github/dependabot.yml`) proposes updates weekly.
+  Dependabot (`.github/dependabot.yml`) proposes updates weekly,
+  at least 7 days after a version is published. Every update, minor and patch
+  included, waits for review and is merged by hand: actions also run in the
+  release build jobs, where a compromised one could alter a package before it
+  is signed. Compare the old and new SHA's changes before merging.
 - `main` is protected: the six `ci.yml` jobs (Version consistency, Linux,
   macOS arm64, Sanitizers, clang-tidy, Fuzz) are required status checks and
-  must pass on a branch that is up to date with `main`, for administrators too. Dependabot's minor and patch
-  updates merge themselves once that holds
-  (`.github/workflows/dependabot-auto-merge.yml`, which uses no third-party
-  action); a failing update stays open, and a major version bump comes as its
-  own PR and waits for review. A merge made that way does not start CI on
-  `main`; run it by hand with `gh workflow run ci.yml --ref main`.
+  must pass on a branch that is up to date with `main`, for administrators too.
 - A seventh `ci.yml` job, **Version increase**
   (`scripts/check-version-increase.sh`), runs on pull requests only and fails
   unless the PR raises `project(zterminal VERSION …)` above the base branch's.

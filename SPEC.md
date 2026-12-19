@@ -533,8 +533,8 @@ prompt; `zterminal.app` at the root next to an `Applications` symlink.
    gh attestation verify zterminal_X.Y.Z_amd64.deb -R sbj-ee/zterminal
    ```
 
-6. Update README `Current release: **X.Y.Z**` (allowed by the version check
-   as soon as the tag exists).
+The README links to the latest GitHub Release, so nothing in it needs updating
+after a release.
 
 ## 9. In-app updater
 
@@ -636,7 +636,7 @@ are required status checks on `main` (§11.5), *Version increase* is not:
 
 | Job (check name) | Runner | What it does |
 |---|---|---|
-| `version` — **Version consistency** | ubuntu-24.04 | `fetch-depth: 0`; `scripts/check-version.sh` |
+| `version` — **Version consistency** | ubuntu-24.04 | `scripts/check-version.sh` |
 | `linux` — **Linux (ubuntu-24.04)** | ubuntu-24.04 | Release + `-Werror`; build; ctest with the must-run/no-skip assertions (§6.3); `cpack -G DEB` + content/Depends checks; uploads `zterminal-deb` |
 | `macos` — **macOS arm64** | macos-15 | Release + `-Werror`, arm64, 14.0; ctest (+ `tst_globalmenu` must not exist); `cpack -G DragNDrop`; dmg mount, plist, ad-hoc/no-runtime signature check, `--version`, 8 s launch smoke test; uploads `zterminal-macos-arm64-dmg` |
 | `sanitizers` — **Sanitizers (ASan + UBSan, ubuntu-24.04)** | ubuntu-24.04 | RelWithDebInfo, `address,undefined`; full ctest with LSan suppressions |
@@ -660,16 +660,12 @@ See §8.2.
 
 - `.github/dependabot.yml`: ecosystem `github-actions` only, weekly,
   **cooldown 7 days**, minor + patch grouped as `actions`, commit prefix `ci`.
-  Majors arrive as separate PRs.
-- `.github/workflows/dependabot-auto-merge.yml`: on `pull_request`, only when
-  both PR author and actor are `dependabot[bot]`; if every listed dependency is
-  `semver-minor`/`semver-patch`, `gh pr merge --auto --merge`; otherwise
-  disables auto-merge and leaves the PR for review. No third-party action.
-- An auto-merged Dependabot PR does not trigger a push run on `main`; run
-  `gh workflow run ci.yml --ref main` by hand.
+  Majors arrive as separate PRs. Every update, minor and patch included, waits
+  for review and is merged by hand, because actions run in the release build
+  jobs (§8.2).
 - Dependabot PRs do not bump the version; they are exempt from the every-PR
   bump rule (§12), and *Version increase* is skipped for them. A skipped job
-  doesn't block auto-merge because it isn't a required check.
+  doesn't block the merge because it isn't a required check.
 
 ### 11.5 Repository settings (outside git, read via the API on 2026-11-19)
 
@@ -680,7 +676,7 @@ See §8.2.
   `Sanitizers (ASan + UBSan, ubuntu-24.04)`, `clang-tidy (ubuntu-24.04)`,
   `Fuzz (libFuzzer, 60 s per harness)`. None of them is path-filtered or
   conditional, so they report on every PR, docs-only and Dependabot PRs
-  included. Dependabot auto-merge therefore waits for all six. A check name
+  included. A check name
   that changes in `ci.yml` must be changed in the protection settings too, or
   every PR will wait forever for the old name.
 - Merge methods: merge, squash and rebase allowed; auto-merge allowed; head
@@ -702,8 +698,7 @@ See §8.2.
 - **Also updated by hand in the same PR** (enforced by
   `scripts/check-version.sh`): the top `## X.Y.Z …` heading in `CHANGELOG.md`,
   the README header `**X.Y.Z**`, and the README title example
-  `zterminal X.Y.Z — <session>`. README `Current release: **A.B.C**` must name
-  either this version or the newest *other* `v*` tag.
+  `zterminal X.Y.Z — <session>`.
 - **Changelog dating convention:** the PR dates its own heading,
   `## X.Y.Z — YYYY-MM-DD` (em dash), with the date the PR is opened. If it
   lands on a later day, the date is updated before merge. There are no
