@@ -8,6 +8,11 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.11.3 — 2026-12-19
+
+### Documentation
+- README: the current release is 1.11.2. The app itself is unchanged.
+
 ## 1.11.2 — 2026-12-19
 
 ### Security
