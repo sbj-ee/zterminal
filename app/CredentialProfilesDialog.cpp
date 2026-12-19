@@ -80,7 +80,8 @@ CredentialProfilesDialog::CredentialProfilesDialog(const SessionStore &store, QW
     m_hostPattern->setPlaceholderText(QStringLiteral("Optional, e.g. *.corp.example.com, 10.*"));
     m_hostPattern->setToolTip(QStringLiteral(
         "Optional comma- or space-separated wildcard host patterns. "
-        "When set, this profile is only offered to SSH targets whose host matches."));
+        "When set, this profile is only offered to SSH targets whose host matches. "
+        "When empty, zterminal asks before sending the password to a new target."));
     form->addRow(QStringLiteral("&Host scope:"), m_hostPattern);
 
     m_folderScope = new QLineEdit;

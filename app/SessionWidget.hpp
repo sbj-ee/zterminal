@@ -19,6 +19,7 @@ class QTimer;
 namespace zterminal {
 
 class AskpassServer;
+struct CredentialProfile;
 class ReconnectScheduler;
 class FindBar;
 class Pty;
@@ -154,6 +155,9 @@ private:
     // its current target. On a mismatch (or an unbound secret) asks before
     // re-binding, if allowed.
     bool storedPasswordBindingOk(const SessionConfig &cfg, bool mayPrompt, const QString &what);
+    // May this credential profile's password go to cfg's target (profile
+    // defaults applied)? Asks before the first use for a new target, if allowed.
+    bool profileTargetOk(const CredentialProfile &profile, const SessionConfig &cfg, bool mayPrompt);
     void onSerialDisconnected(const QString &reason);
     void updatePasteBar(qint64 remaining);
     QStringList prepareStoredPassword();

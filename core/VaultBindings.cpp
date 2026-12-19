@@ -432,6 +432,12 @@ ReconcileResult reconcile(Vault &vault, const SessionStore &store)
             return r;
         }
     }
+    if (haveStore) {
+        r.migratedProfiles = credprofiles::migrateTargets(vault, store, &r.ok);
+        if (!r.ok) {
+            r.error = vault.lastError();
+        }
+    }
     return r;
 }
 

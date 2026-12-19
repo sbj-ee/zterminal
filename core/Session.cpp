@@ -242,6 +242,84 @@ QString vaultBindingFor(const SessionConfig &s)
     return {};
 }
 
+namespace {
+
+bool isPortNumber(const QString &s)
+{
+    bool ok = false;
+    const int port = s.toInt(&ok);
+    return ok && port >= 1 && port <= 65535;
+}
+
+// An imported forward may only listen on this machine: "-D 0.0.0.0:1080" would
+// let anyone on the local network tunnel through the user's ssh session, and a
+// Unix-socket listener creates a file at a path the import chose.
+//   -D [loopback:]port
+//   -L [loopback:]port:host:hostport  or  [loopback:]port:/remote/socket
+bool isLoopbackForward(QChar letter, const QString &value)
+{
+    static const QString bind = QStringLiteral("(?:(?:localhost|127\\.0\\.0\\.1|\\[::1\\]):)?");
+    static const QRegularExpression dynamic(QStringLiteral("\\A") + bind + QStringLiteral("([0-9]{1,5})\\z"));
+    static const QRegularExpression local(
+        QStringLiteral("\\A") + bind
+        + QStringLiteral("([0-9]{1,5}):(?:(?:[A-Za-z0-9._-]+|\\[[0-9A-Fa-f:.]+\\]):([0-9]{1,5})|/[^:]+)\\z"));
+    const auto m = (letter == QLatin1Char('D') ? dynamic : local).match(value);
+    return m.hasMatch() && isPortNumber(m.captured(1)) && (m.captured(2).isEmpty() || isPortNumber(m.captured(2)));
+}
+
+bool isWeakAlgorithm(const QString &name)
+{
+    if (name.startsWith(QLatin1String("hmac-"))) {
+        return name.contains(QLatin1String("md5")) || name.contains(QLatin1String("sha1-96"))
+            || name.contains(QLatin1String("ripemd"));
+    }
+    return name == QLatin1String("none") || name.contains(QLatin1String("-cbc")) // ciphers
+        || name.startsWith(QLatin1String("arcfour")) || name.endsWith(QLatin1String("-sha1")) // key exchange
+        || name.startsWith(QLatin1String("ssh-dss")) || name == QLatin1String("ssh-rsa") // SHA-1 signatures
+        || name.startsWith(QLatin1String("ssh-rsa-cert"));
+}
+
+} // namespace
+
+QStringList weakSshAlgorithms(const SessionConfig &s)
+{
+    QStringList out;
+    QList<SshOpt> opts;
+    if (s.type != SessionConfig::Type::Ssh || !parseSshOptions(QProcess::splitCommand(s.extraArgs), &opts)) {
+        return out;
+    }
+    static const QStringList algorithmKeys{
+        QStringLiteral("ciphers"),                  QStringLiteral("macs"),
+        QStringLiteral("kexalgorithms"),            QStringLiteral("hostkeyalgorithms"),
+        QStringLiteral("pubkeyacceptedalgorithms"), QStringLiteral("pubkeyacceptedkeytypes"),
+        QStringLiteral("casignaturealgorithms"),
+    };
+    for (const SshOpt &o : opts) {
+        QString value;
+        if (o.letter == QLatin1Char('c') || o.letter == QLatin1Char('m')) {
+            value = o.value;
+        } else if (o.letter == QLatin1Char('o')) {
+            const auto [key, val] = splitSshConfigOption(o.value);
+            if (algorithmKeys.contains(key)) {
+                value = val;
+            }
+        }
+        value = value.toLower();
+        if (value.startsWith(QLatin1Char('-'))) {
+            continue; // removes algorithms from the default list
+        }
+        if (value.startsWith(QLatin1Char('+')) || value.startsWith(QLatin1Char('^'))) {
+            value.remove(0, 1);
+        }
+        for (const QString &name : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (isWeakAlgorithm(name) && !out.contains(name)) {
+                out << name;
+            }
+        }
+    }
+    return out;
+}
+
 QString validateImportedSession(const SessionConfig &s)
 {
     if (s.type == SessionConfig::Type::Serial) {
@@ -298,7 +376,13 @@ QString validateImportedSession(const SessionConfig &s)
         }
         switch (o.letter.toLatin1()) {
         case '4': case '6': case 'C': case 'q': case 'v': case 'x': case 'k': case 'T': case 't':
-        case 'c': case 'm': case 'e': case 'b': case 'L': case 'D':
+        case 'c': case 'm': case 'e': case 'b':
+            break;
+        case 'L': case 'D':
+            if (!isLoopbackForward(o.letter, o.value)) {
+                return refuse(flag, QStringLiteral("an imported forward may only listen on a port of this computer: "
+                                                   "no address, localhost, 127.0.0.1 or [::1]"));
+            }
             break;
         case 'p': {
             bool num = false;
@@ -364,6 +448,9 @@ QStringList notableSessionSettings(const SessionConfig &s)
         }
         if (!s.extraArgs.trimmed().isEmpty()) {
             out << QStringLiteral("extra ssh options: %1").arg(s.extraArgs.trimmed());
+        }
+        if (const QStringList weak = weakSshAlgorithms(s); !weak.isEmpty()) {
+            out << QStringLiteral("WARNING: allows weak, outdated algorithms: %1").arg(weak.join(QStringLiteral(", ")));
         }
         if (!s.keyFile.isEmpty()) {
             out << QStringLiteral("key file: %1").arg(s.keyFile);

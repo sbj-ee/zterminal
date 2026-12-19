@@ -22,6 +22,7 @@ namespace zterminal {
 // Vault keys (encrypted & authenticated inside vault.bin):
 //   profile/<id>/password  -- the password secret
 //   profile/<id>/meta      -- UTF-8 JSON: {"name","username","hostPattern","folderScope"}
+//   profile/<id>/targets   -- approved targets, one vaultBindingFor() string per line
 //
 // Neither secrets nor profile names are written to session INI files.
 struct CredentialProfile {
@@ -43,6 +44,7 @@ namespace credprofiles {
 
 QString passwordKey(const QString &id); // "profile/<id>/password"
 QString metaKey(const QString &id);     // "profile/<id>/meta"
+QString targetsKey(const QString &id);  // "profile/<id>/targets"
 bool isProfileKey(const QString &vaultKey);
 QString newId();
 
@@ -60,6 +62,18 @@ bool matchesFolderScope(const CredentialProfile &p, const QString &sessionFolder
 // Uses effectiveSshTarget(s).host so -o HostName=... in extraArgs cannot bypass hostPattern.
 QString checkScope(const CredentialProfile &p, const SessionConfig &s, const QString &sessionFolder = {});
 
+// A profile's password is only sent to a target the user agreed to: one that
+// matches the profile's host pattern, or, without a pattern, one approved for
+// this profile earlier. `s` must have the profile's defaults applied
+// (applyDefaults), so the target is the one ssh will really use.
+bool targetApproved(const Vault &vault, const CredentialProfile &p, const SessionConfig &s);
+QStringList approvedTargets(const Vault &vault, const QString &id);
+bool approveTarget(Vault &vault, const QString &id, const SessionConfig &s);
+// Profiles stored by 1.10.0/1.11.0 have no list of targets: approve the
+// current targets of the (approved) sessions that use them, once. Returns the
+// migrated profile IDs; *ok is false if the vault couldn't be written.
+QStringList migrateTargets(Vault &vault, const SessionStore &store, bool *ok);
+
 // Returns a copy of s with the profile's default username applied when s.user is empty.
 SessionConfig applyDefaults(const SessionConfig &s, const CredentialProfile &p);
 
@@ -76,7 +90,7 @@ bool create(Vault &vault, CredentialProfile &profile, SecureBuffer password, QSt
 // Updates metadata and, if newPassword is engaged, rotates the password in one write.
 bool update(Vault &vault, const CredentialProfile &profile,
             std::optional<SecureBuffer> newPassword = std::nullopt, QString *error = nullptr);
-// Removes both password and metadata keys for id.
+// Removes the password, metadata and approved targets for id.
 bool remove(Vault &vault, const QString &id, QString *error = nullptr);
 
 // Saved sessions whose credentialProfile == profileId, sorted case-insensitively.

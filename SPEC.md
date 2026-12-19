@@ -203,7 +203,9 @@ none is given (single-config generators).
   tag. The whole 68-byte header is AEAD associated data.
 - Plaintext: u32 count, then `{u16 keyLen, key, u32 valLen, value}`; keys
   `ssh-password/<session>`, `serial-password/<session>`, `binding/<key>`, and
-  shared credential profiles `profile/<uuid>/password` and `profile/<uuid>/meta`.
+  shared credential profiles `profile/<uuid>/password`, `profile/<uuid>/meta`
+  and `profile/<uuid>/targets` (approved `ssh:user@host:port`, one per line;
+  required before sending when the profile has no host scope).
 - Production KDF: memlimit 256 MiB, opslimit calibrated once; files with
   opslimit > 100 or memlimit > 1 GiB are refused.
 - Secrets live in `SecureBuffer` (`sodium_malloc`, mlock, zeroed on free).
@@ -227,7 +229,8 @@ Import parses `zterminal-sessions` JSON (`formatVersion` 1 or 2), shows every
 session's real target, jump host, extra options and replacements in
 `ImportReviewDialog`, and refuses extra ssh arguments outside the allowlist in
 README "Importing sessions" (e.g. `ProxyCommand`,
-`StrictHostKeyChecking=no`). Fuzzed by `fuzz_session_import`.
+`StrictHostKeyChecking=no`, `-L`/`-D` listening beyond loopback). Weak
+algorithms are allowed with a warning. Fuzzed by `fuzz_session_import`.
 
 ### 4.8 Themes and theme editor
 

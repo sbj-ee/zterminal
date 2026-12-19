@@ -6,10 +6,10 @@ A PuTTY-like terminal emulator for **Linux (amd64)** and **macOS Apple Silicon**
 built with C++20, Qt 6 Widgets, and
 [libvterm](https://www.leonerd.org.uk/code/libvterm/).
 
-**1.11.0** — local shell, SSH, and serial sessions with tabs, an encrypted password
+**1.11.1** — local shell, SSH, and serial sessions with tabs, an encrypted password
 vault, session logging, safe paste, Find, keepalive/reconnect, signed in-app
 updates, and brand colour themes with a theme editor. The version is shown in
-the window title (`zterminal 1.11.0 — <session>`), in Help → About and by
+the window title (`zterminal 1.11.1 — <session>`), in Help → About and by
 `zterminal --version`. Release history: [CHANGELOG.md](CHANGELOG.md). Design
 notes: [docs/PLAN.md](docs/PLAN.md). Build and release specification:
 [SPEC.md](SPEC.md).
@@ -312,7 +312,13 @@ An import file is treated as untrusted input:
   `ForwardAgent=no` and `ForwardX11=no`. Values must be plain (letters, digits
   and `. _ , : @ + / ~ ^ [ ] -`, not starting with `-`), and options can't be
   clustered (`-4C` is written `-4 -C`). Anything else is refused in the review.
-  You can still add other options by hand to a session you create yourself.
+  `-L` and `-D` may only listen on this computer (a bare port, `localhost`,
+  `127.0.0.1` or `[::1]`), so an import can't open your SSH session to the
+  network. You can still add other options by hand to a session you create
+  yourself.
+- **Weak algorithms are flagged.** Options that turn on outdated algorithms
+  (CBC ciphers, MD5, SHA-1 key exchange, `ssh-rsa`, `ssh-dss`) are allowed,
+  since old network gear can need them, but the review shows a warning.
 - **No stored passwords.** “Use stored password” is switched off on every
   imported or replaced session.
 
@@ -343,6 +349,11 @@ recovery: if you forget the master password, the stored passwords are lost.**
   password is not sent: zterminal asks, and only **Use It for …** re-binds it.
   Passwords stored by 1.0.x are bound to their session's current target at
   the first unlock after upgrading.
+  A credential profile is shared, so it keeps a list of approved targets
+  instead: without a host scope, zterminal asks before it first sends the
+  profile's password to a target it hasn't been approved for. A matching host
+  scope counts as approval. Profiles from 1.10.0 and 1.11.0 start with the
+  targets of the sessions that use them, at the first unlock after upgrading.
 - **Clean-up.** Deleting a session forgets its stored password; if the vault is
   locked, the deletion is queued (`vault.bin.pending-deletions`, names only)
   and done at the next unlock, which also removes passwords whose session no
@@ -442,7 +453,7 @@ or tab title.
 
 ## Status and known gaps
 
-Current release: **1.9.1** (tag `v1.9.1`). 1.7.5 (documentation only) was never tagged; its changes shipped in 1.7.6. 1.6.6–1.7.1 were never released
+Current release: **1.11.0** (tag `v1.11.0`). 1.7.5 (documentation only) was never tagged; its changes shipped in 1.7.6. 1.6.6–1.7.1 were never released
 separately (`v1.7.1` was tagged but its release build failed) and shipped in
 1.7.2. 1.6.3 and 1.6.4 were never tagged separately and shipped in 1.6.5. 1.5.1 (documentation only) was never tagged; its
 changes shipped in 1.6.0. What zterminal deliberately does not do (yet), from the

@@ -101,6 +101,59 @@ bool SessionWidget::storedPasswordBindingOk(const SessionConfig &cfg, bool mayPr
     return true;
 }
 
+bool SessionWidget::profileTargetOk(const CredentialProfile &profile, const SessionConfig &cfg, bool mayPrompt)
+{
+    VaultManager &vm = VaultManager::instance();
+    if (credprofiles::targetApproved(vm.vault(), profile, cfg)) {
+        return true;
+    }
+    const QString target = vaultBindingFor(cfg).section(QLatin1Char(':'), 1); // drop "ssh:"
+    if (!mayPrompt) {
+        m_term->feed(QStringLiteral("\x1b[2m[zterminal: credential profile \"%1\" hasn't been approved for %2; "
+                                    "password not sent (Reconnect asks)]\x1b[0m\r\n")
+                         .arg(profile.name, target)
+                         .toUtf8());
+        return false;
+    }
+    bool use = false;
+    if (s_rebindAnswer >= 0) {
+        use = s_rebindAnswer == 1;
+    } else {
+        QMessageBox box(QMessageBox::Warning, QStringLiteral("Credential Profile"),
+                        QStringLiteral("The password of credential profile \"%1\" has not been sent to %2 before.\n\n"
+                                       "Session \"%3\" wants to use it there. Only send it if you trust this target "
+                                       "(the session may have been edited).\n\nTo skip this question for a known set "
+                                       "of hosts, give the profile a host scope.")
+                            .arg(profile.name, target, cfg.name),
+                        QMessageBox::NoButton, this);
+        box.setTextFormat(Qt::PlainText);
+        box.setObjectName(QStringLiteral("profileTargetApproval"));
+        QPushButton *yes = box.addButton(QStringLiteral("Send It to %1").arg(target), QMessageBox::AcceptRole);
+        yes->setObjectName(QStringLiteral("approveTarget"));
+        QPushButton *no = box.addButton(QStringLiteral("Don't Send It"), QMessageBox::RejectRole);
+        no->setObjectName(QStringLiteral("refuseTarget"));
+        box.setDefaultButton(no);
+        box.setEscapeButton(no);
+        box.exec();
+        use = box.clickedButton() == yes;
+    }
+    if (!use) {
+        m_term->feed(QByteArrayLiteral("\x1b[2m[zterminal: credential profile password not sent (target not approved); "
+                                       "ssh will ask for it]\x1b[0m\r\n"));
+        return false;
+    }
+    if (!credprofiles::approveTarget(vm.vault(), profile.id, cfg)) {
+        m_term->feed(QStringLiteral("\x1b[31m[zterminal: approving the target failed: %1; password not sent]\x1b[0m\r\n")
+                         .arg(vm.vault().lastError())
+                         .toUtf8());
+        if (!vm.vault().isUnlocked()) {
+            vm.lock();
+        }
+        return false;
+    }
+    return true;
+}
+
 SessionWidget::SessionWidget(const LaunchRequest &request, const QStringList &originalArgs,
                              const AppSettings &settings, QWidget *parent)
     : QWidget(parent)
@@ -595,6 +648,13 @@ QStringList SessionWidget::prepareStoredPasswordFor(bool mayPrompt, SessionConfi
         secret = credprofiles::password(vm.vault(), cfg.credentialProfile);
         if (!secret || secret->isEmpty()) {
             note(QStringLiteral("credential profile \"%1\" has no password; ssh will ask for it").arg(profile->name));
+            return {};
+        }
+        if (!profileTargetOk(*profile, activeCfg, mayPrompt)) {
+            return {};
+        }
+        secret = credprofiles::password(vm.vault(), cfg.credentialProfile); // approving rebuilt the entries
+        if (!secret || secret->isEmpty()) {
             return {};
         }
     } else {

@@ -11,6 +11,7 @@
 #include "SessionDialog.hpp"
 #include "SessionExport.hpp"
 #include "SessionStore.hpp"
+#include "SessionWidget.hpp"
 #include "Terminal.hpp"
 #include "Vault.hpp"
 #include "VaultBindings.hpp"
@@ -31,6 +32,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -238,6 +240,152 @@ private slots:
         // Valid host + folder passes.
         SessionConfig ok = makeSsh(QStringLiteral("ok"), QStringLiteral("sw1.corp.example.com"));
         QCOMPARE(credprofiles::checkScope(p, ok, QStringLiteral("DC1/Core/Edge")), QString());
+    }
+
+    void targetApproval()
+    {
+        freshVault();
+        Vault &v = vm().vault();
+        CredentialProfile p;
+        p.name = QStringLiteral("Shared");
+        p.username = QStringLiteral("netops");
+        QVERIFY(credprofiles::create(v, p, sb("Pw")));
+
+        // No host scope: nothing is approved until the user says so.
+        const SessionConfig a = makeSsh(QStringLiteral("a"), QStringLiteral("a.example.com"), QStringLiteral("netops"));
+        QVERIFY(!credprofiles::targetApproved(v, p, a));
+        QVERIFY(credprofiles::approveTarget(v, p.id, a));
+        QVERIFY(credprofiles::targetApproved(v, p, a));
+
+        // Another host, port, user or HostName override is another target.
+        SessionConfig b = a;
+        b.host = QStringLiteral("evil.example");
+        QVERIFY(!credprofiles::targetApproved(v, p, b));
+        b = a;
+        b.port = 2222;
+        QVERIFY(!credprofiles::targetApproved(v, p, b));
+        b = a;
+        b.user = QStringLiteral("root");
+        QVERIFY(!credprofiles::targetApproved(v, p, b));
+        b = a;
+        b.extraArgs = QStringLiteral("-o HostName=evil.example");
+        QVERIFY(!credprofiles::targetApproved(v, p, b));
+
+        // Approvals survive reconcile, a lock and a password rotation, and
+        // belong to one profile only.
+        QVERIFY(credprofiles::update(v, p, sb("Pw2")));
+        vm().lock();
+        QVERIFY(v.unlock(sb(kMaster)));
+        vm().noteUnlocked();
+        QCOMPARE(credprofiles::approvedTargets(v, p.id), QStringList{QStringLiteral("ssh:netops@a.example.com:22")});
+        CredentialProfile other;
+        other.name = QStringLiteral("Other");
+        QVERIFY(credprofiles::create(v, other, sb("Pw")));
+        QVERIFY(!credprofiles::targetApproved(v, other, a));
+
+        // A host scope is the approval; separators only are no scope.
+        CredentialProfile scoped = other;
+        scoped.hostPattern = QStringLiteral("*.example.com");
+        QVERIFY(credprofiles::targetApproved(v, scoped, a));
+        scoped.hostPattern = QStringLiteral(" , ");
+        QVERIFY(!credprofiles::targetApproved(v, scoped, a));
+
+        // Deleting the profile forgets its targets.
+        QVERIFY(credprofiles::remove(v, p.id));
+        QCOMPARE(v.secret(credprofiles::targetsKey(p.id)), nullptr);
+    }
+
+    void targetMigration()
+    {
+        freshVault();
+        Vault &v = vm().vault();
+        CredentialProfile p;
+        p.name = QStringLiteral("Legacy");
+        p.username = QStringLiteral("netops");
+        QVERIFY(credprofiles::create(v, p, sb("Pw")));
+        QVERIFY(v.removeSecret(credprofiles::targetsKey(p.id))); // as stored by 1.11.0
+
+        SessionConfig known = makeSsh(QStringLiteral("known"), QStringLiteral("known.example.com"));
+        known.credentialProfile = p.id;
+        QVERIFY(store.save(known));
+        SessionConfig unreviewed = makeSsh(QStringLiteral("unreviewed"), QStringLiteral("unreviewed.example.com"));
+        unreviewed.credentialProfile = p.id;
+        unreviewed.approved = false;
+        QVERIFY(store.save(unreviewed));
+
+        vaultbind::ReconcileResult r = vaultbind::reconcile(v, store);
+        QVERIFY2(r.ok, qPrintable(r.error));
+        QCOMPARE(r.migratedProfiles, QStringList{p.id});
+        QCOMPARE(credprofiles::approvedTargets(v, p.id),
+                 QStringList{QStringLiteral("ssh:netops@known.example.com:22")});
+
+        // Only once: a session edited later isn't trusted by the next unlock.
+        known.host = QStringLiteral("evil.example");
+        QVERIFY(store.save(known));
+        r = vaultbind::reconcile(v, store);
+        QVERIFY(r.migratedProfiles.isEmpty());
+        QVERIFY(!credprofiles::targetApproved(v, p, credprofiles::applyDefaults(known, p)));
+    }
+
+    void unapprovedTargetAsksBeforeSending()
+    {
+        QTemporaryDir bin;
+        {
+            QFile f(bin.filePath(QStringLiteral("ssh")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("#!/bin/sh\n[ \"$1\" = -G ] && exit 1\necho fake-ssh-done\n");
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        }
+        const QByteArray oldPath = qgetenv("PATH");
+        qputenv("PATH", QFile::encodeName(bin.path()) + ':' + oldPath);
+        const auto restore = qScopeGuard([&]() {
+            qputenv("PATH", oldPath);
+            SessionWidget::setRebindAnswerForTests(-1);
+        });
+
+        freshVault();
+        CredentialProfile p;
+        p.name = QStringLiteral("Unscoped");
+        QVERIFY(credprofiles::create(vm().vault(), p, sb("Pw")));
+        SessionConfig s = makeSsh(QStringLiteral("box"), QStringLiteral("box.example.com"), QStringLiteral("ops"));
+        s.credentialProfile = p.id;
+        QVERIFY(store.save(s));
+
+        // Opens the session; `button` answers the real dialog (null: none may
+        // appear). Returns whether the password was offered to ssh.
+        const auto offered = [&](const char *button) {
+            bool asked = false;
+            if (button) {
+                whenModal([&asked, button](QWidget *m) {
+                    if (m->objectName() != QLatin1String("profileTargetApproval")) {
+                        return false;
+                    }
+                    asked = true;
+                    child<QPushButton>(m, button)->click();
+                    return true;
+                });
+            } else {
+                SessionWidget::setRebindAnswerForTests(0); // a question would be refused
+            }
+            MainWindow w(parseCommandLine({QStringLiteral("box")}), {QStringLiteral("box")});
+            w.show();
+            w.startSession();
+            SessionWidget::setRebindAnswerForTests(-1);
+            if (button && !asked) {
+                qFatal("the approval question did not appear");
+            }
+            return w.askpassServer() != nullptr;
+        };
+        QVERIFY(!offered("refuseTarget"));
+        QVERIFY(credprofiles::approvedTargets(vm().vault(), p.id).isEmpty());
+        QVERIFY(offered("approveTarget"));
+        QVERIFY(offered(nullptr)); // remembered
+
+        // The session is edited to point elsewhere: not sent silently.
+        s.host = QStringLiteral("evil.example");
+        QVERIFY(store.save(s));
+        QVERIFY(!offered(nullptr));
+        QVERIFY(!offered("refuseTarget"));
     }
 
     void sessionIniMutualExclusionAndNoSecrets()

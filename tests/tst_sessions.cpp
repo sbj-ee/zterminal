@@ -580,6 +580,17 @@ private slots:
         QTest::newRow("-o space value") << QStringLiteral("-o \"ServerAliveInterval 30 x\"");
         QTest::newRow("-o dash value") << QStringLiteral("-o ProxyJump=-oProxyCommand=x");
         QTest::newRow("-L dash value") << QStringLiteral("-L -oProxyCommand=x");
+        QTest::newRow("-D all interfaces") << QStringLiteral("-D 0.0.0.0:1080");
+        QTest::newRow("-D empty bind") << QStringLiteral("-D :1080");
+        QTest::newRow("-D IPv6 any") << QStringLiteral("-D [::]:1080");
+        QTest::newRow("-D slash syntax") << QStringLiteral("-D 0.0.0.0/1080");
+        QTest::newRow("-D bad port") << QStringLiteral("-D 99999");
+        QTest::newRow("-L all interfaces") << QStringLiteral("-L 0.0.0.0:8080:localhost:80");
+        QTest::newRow("-L empty bind") << QStringLiteral("-L :8080:localhost:80");
+        QTest::newRow("-L LAN address") << QStringLiteral("-L 192.168.1.5:8080:localhost:80");
+        QTest::newRow("-L look-alike bind") << QStringLiteral("-L localhost.evil.example:8080:localhost:80");
+        QTest::newRow("-L local socket") << QStringLiteral("-L /tmp/x.sock:localhost:22");
+        QTest::newRow("-L attached value") << QStringLiteral("-L0.0.0.0:8080:localhost:80");
         QTest::newRow("-p not a port") << QStringLiteral("-p 99999");
     }
 
@@ -615,6 +626,9 @@ private slots:
         QTest::newRow("ProxyJump none") << QStringLiteral("-o ProxyJump=none");
         QTest::newRow("port") << QStringLiteral("-p 2222");
         QTest::newRow("dynamic forward") << QStringLiteral("-D 1080");
+        QTest::newRow("dynamic forward loopback") << QStringLiteral("-D 127.0.0.1:1080 -D localhost:1081 -D [::1]:1082");
+        QTest::newRow("forward loopback") << QStringLiteral("-L 127.0.0.1:8080:10.0.0.5:443 -L [::1]:8081:[2001:db8::1]:443");
+        QTest::newRow("forward to remote socket") << QStringLiteral("-L 2375:/var/run/docker.sock");
         QTest::newRow("strict ask") << QStringLiteral("-o StrictHostKeyChecking=ask");
     }
 
@@ -623,6 +637,21 @@ private slots:
         QFETCH(QString, extra);
         const SessionConfig s = importedSsh(extra);
         QVERIFY2(validateImportedSession(s).isEmpty(), qPrintable(validateImportedSession(s)));
+    }
+
+    void importReviewWarnsAboutWeakAlgorithms()
+    {
+        const auto weak = [this](const QString &extra) { return weakSshAlgorithms(importedSsh(extra)); };
+        QCOMPARE(weak(QStringLiteral("-c 3des-cbc,aes256-ctr -m hmac-md5,hmac-sha2-256")),
+                 (QStringList{QStringLiteral("3des-cbc"), QStringLiteral("hmac-md5")}));
+        QCOMPARE(weak(QStringLiteral("-o KexAlgorithms=+diffie-hellman-group1-sha1 -o HostKeyAlgorithms=+ssh-dss,ssh-rsa")),
+                 (QStringList{QStringLiteral("diffie-hellman-group1-sha1"), QStringLiteral("ssh-dss"), QStringLiteral("ssh-rsa")}));
+        QVERIFY(weak(QStringLiteral("-c aes256-gcm@openssh.com -m hmac-sha1 -o HostKeyAlgorithms=rsa-sha2-512")).isEmpty());
+        QVERIFY(weak(QStringLiteral("-o Ciphers=-3des-cbc")).isEmpty()); // removes it
+
+        const QString shown = notableSessionSettings(importedSsh(QStringLiteral("-c 3des-cbc"))).join(QLatin1Char('\n'));
+        QVERIFY(shown.contains(QStringLiteral("WARNING: allows weak, outdated algorithms: 3des-cbc")));
+        QVERIFY(!notableSessionSettings(importedSsh(QStringLiteral("-4"))).join(QLatin1Char('\n')).contains(QStringLiteral("WARNING")));
     }
 
     void importValidatesTargetFields_data()
