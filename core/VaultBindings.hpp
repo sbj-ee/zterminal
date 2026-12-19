@@ -75,6 +75,7 @@ struct ReconcileResult {
     QStringList renamed;  // secret keys (old names) moved for a queued rename
     QStringList pruned;   // secrets (or bindings) with no matching session
     QStringList migrated; // unbound secrets bound to their session's current target
+    QStringList migratedProfiles; // profile IDs given their first list of approved targets
     bool ok = true;
     QString error;
 };
@@ -87,7 +88,8 @@ struct ReconcileResult {
 //   3. prune secrets whose session no longer exists (or has the wrong type),
 //      and bindings without a secret;
 //   4. migrate: bind each still-unbound secret (stored by zterminal <= 1.0.x)
-//      to its session's current target.
+//      to its session's current target, and give credential profiles from
+//      1.10.0/1.11.0 their list of approved targets (credprofiles::migrateTargets).
 ReconcileResult reconcile(Vault &vault, const SessionStore &store);
 
 } // namespace vaultbind

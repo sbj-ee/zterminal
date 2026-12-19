@@ -8,6 +8,17 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.11.1 — 2026-12-18
+
+### Security
+- **Credential profile passwords are bound to approved targets.** A profile without a host scope used to send its password to whatever host a session named, so a mistyped host or an altered session file could send a shared password to the wrong server without a question. zterminal now asks before it first sends a profile's password to a new `user@host:port`, and remembers the answer in the vault (`profile/<uuid>/targets`). A matching host scope counts as approval. Automatic reconnects never ask; they leave the password to ssh's own prompt. Existing profiles start with the targets of the saved sessions that use them, at the first unlock after upgrading.
+- **Imported port forwards stay on this computer.** Imported sessions may use `-L` and `-D` only with a bare port, `localhost`, `127.0.0.1` or `[::1]`. Addresses such as `0.0.0.0`, which would open the user's SSH session to the local network, and local Unix-socket listeners are refused.
+- The import review warns about extra ssh options that turn on weak algorithms (CBC ciphers, MD5, SHA-1 key exchange, `ssh-rsa`, `ssh-dss`). They are still allowed for old network gear.
+
+### Tests
+- `tst_credprofiles`: target approval by host, port, user and `HostName` override, one-time migration that skips unreviewed imports, and the question before sending to a new or changed target.
+- `tst_sessions`: loopback-only imported forwards and weak-algorithm warnings.
+
 ## 1.11.0 — 2026-12-18
 
 ### Added

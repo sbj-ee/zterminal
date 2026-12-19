@@ -54,7 +54,12 @@ ImportReviewDialog::ImportReviewDialog(const QList<Entry> &entries, QWidget *par
             top->setFont(1, f);
         }
         for (const QString &line : notableSessionSettings(e.session)) {
-            new QTreeWidgetItem(top, {QString(), line});
+            auto *item = new QTreeWidgetItem(top, {QString(), line});
+            if (line.startsWith(QLatin1String("WARNING:"))) {
+                QFont f = item->font(1);
+                f.setBold(true);
+                item->setFont(1, f);
+            }
         }
         top->setExpanded(true);
     }

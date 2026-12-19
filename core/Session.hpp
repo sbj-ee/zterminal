@@ -96,9 +96,14 @@ QString vaultBindingFor(const SessionConfig &s);
 // Extra checks for a session that came from an import file (untrusted input).
 // Empty when acceptable, else the reason it is refused. Refuses extra ssh
 // options that run local commands, load config files or libraries, defeat
-// host-key checking, forward credentials, or point the session somewhere other
+// host-key checking, forward credentials, open a port to the network, or point the session somewhere other
 // than its Host field; see the list in Session.cpp.
 QString validateImportedSession(const SessionConfig &s);
+
+// Weak, outdated algorithms (CBC ciphers, MD5 MACs, SHA-1 key exchange and
+// signatures, DSA) the extra arguments turn on. Old network gear can need
+// them, so an import may carry them, but the review warns.
+QStringList weakSshAlgorithms(const SessionConfig &s);
 
 // Human-readable list of the settings an import review should show: anything
 // that isn't a plain "ssh user@host" (extra arguments, jump host, key file,

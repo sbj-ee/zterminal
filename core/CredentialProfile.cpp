@@ -14,6 +14,7 @@ namespace {
 const QString kPrefix = QStringLiteral("profile/");
 const QString kPasswordSuffix = QStringLiteral("/password");
 const QString kMetaSuffix = QStringLiteral("/meta");
+const QString kTargetsSuffix = QStringLiteral("/targets");
 
 bool hasControlChar(const QString &s)
 {
@@ -82,6 +83,14 @@ std::optional<CredentialProfile> decodeMeta(const QString &id, const SecureBuffe
     return p;
 }
 
+// Targets never contain a newline: hosts, users and -o values with control
+// characters are refused before ssh is started.
+SecureBuffer encodeTargets(const QStringList &targets)
+{
+    const QByteArray u = targets.join(QLatin1Char('\n')).toUtf8();
+    return SecureBuffer(reinterpret_cast<const unsigned char *>(u.constData()), std::size_t(u.size()));
+}
+
 bool setErr(QString *error, const QString &msg)
 {
     if (error) {
@@ -99,6 +108,11 @@ QString passwordKey(const QString &id)
 QString metaKey(const QString &id)
 {
     return kPrefix + id + kMetaSuffix;
+}
+
+QString targetsKey(const QString &id)
+{
+    return kPrefix + id + kTargetsSuffix;
 }
 
 bool isProfileKey(const QString &vaultKey)
@@ -219,6 +233,72 @@ QString checkScope(const CredentialProfile &p, const SessionConfig &s, const QSt
     return {};
 }
 
+QStringList approvedTargets(const Vault &vault, const QString &id)
+{
+    const SecureBuffer *b = vault.secret(targetsKey(id));
+    if (!b || b->isEmpty()) {
+        return {};
+    }
+    return QString::fromUtf8(reinterpret_cast<const char *>(b->data()), qsizetype(b->size()))
+        .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+}
+
+bool targetApproved(const Vault &vault, const CredentialProfile &p, const SessionConfig &s)
+{
+    // The same test as matchesHostScope: a pattern of separators only is no pattern.
+    static const QRegularExpression sep(QStringLiteral("[,\\s]+"));
+    if (!p.hostPattern.split(sep, Qt::SkipEmptyParts).isEmpty()) {
+        return matchesHostScope(p, effectiveSshTarget(s).host);
+    }
+    const QString target = vaultBindingFor(s);
+    return !target.isEmpty() && approvedTargets(vault, p.id).contains(target);
+}
+
+bool approveTarget(Vault &vault, const QString &id, const SessionConfig &s)
+{
+    const QString target = vaultBindingFor(s);
+    // refresh(): keep targets another window approved meanwhile.
+    if (target.isEmpty() || target.contains(QLatin1Char('\n')) || !vault.refresh() || !get(vault, id)) {
+        return false;
+    }
+    QStringList targets = approvedTargets(vault, id);
+    if (targets.contains(target)) {
+        return true;
+    }
+    targets << target;
+    return vault.setSecret(targetsKey(id), encodeTargets(targets));
+}
+
+QStringList migrateTargets(Vault &vault, const SessionStore &store, bool *ok)
+{
+    *ok = true;
+    QStringList migrated;
+    std::map<QString, SecureBuffer> set;
+    for (const CredentialProfile &p : list(vault)) {
+        if (vault.secret(targetsKey(p.id))) {
+            continue; // an empty list counts: nothing approved yet
+        }
+        QStringList targets;
+        for (const QString &name : sessionsUsing(store, p.id)) {
+            const auto s = store.load(name);
+            if (!s || !s->approved || !checkScope(p, *s, s->folder).isEmpty()) {
+                continue;
+            }
+            const QString target = vaultBindingFor(applyDefaults(*s, p));
+            if (!target.contains(QLatin1Char('\n')) && !targets.contains(target)) {
+                targets << target;
+            }
+        }
+        set[targetsKey(p.id)] = encodeTargets(targets);
+        migrated << p.id;
+    }
+    if (!set.empty() && !vault.update(std::move(set))) {
+        *ok = false;
+        return {};
+    }
+    return migrated;
+}
+
 SessionConfig applyDefaults(const SessionConfig &s, const CredentialProfile &p)
 {
     SessionConfig out = s;
@@ -320,6 +400,7 @@ bool create(Vault &vault, CredentialProfile &profile, SecureBuffer pw, QString *
     }
     std::map<QString, SecureBuffer> set;
     set[metaKey(profile.id)] = encodeMeta(profile);
+    set[targetsKey(profile.id)] = SecureBuffer(); // none approved yet
     set[passwordKey(profile.id)] = std::move(pw);
     if (!vault.update(std::move(set))) {
         return setErr(error, vault.lastError().isEmpty()
@@ -371,7 +452,7 @@ bool remove(Vault &vault, const QString &id, QString *error)
     if (const QString e = validateId(id); !e.isEmpty()) {
         return setErr(error, e);
     }
-    if (!vault.update({}, {metaKey(id), passwordKey(id)})) {
+    if (!vault.update({}, {metaKey(id), passwordKey(id), targetsKey(id)})) {
         return setErr(error, vault.lastError().isEmpty()
                           ? QStringLiteral("Could not delete credential profile from the vault.")
                           : vault.lastError());
