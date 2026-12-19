@@ -8,6 +8,11 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.11.2 — 2026-12-19
+
+### Security
+- **No actions run next to the signing key.** The release workflow's publish job, which holds the minisign key, downloaded the packages with `actions/download-artifact`. Dependabot's minor and patch updates of that action merged without review, so a compromised version could have read the key. The job now uses the runner's own `gh run download` and no actions at all. The app itself is unchanged.
+
 ## 1.11.1 — 2026-12-18
 
 ### Security

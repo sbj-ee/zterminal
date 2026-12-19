@@ -118,6 +118,10 @@ conversion of the release asset size.
   `publish` job and the Dependabot auto-merge job get `contents: write`. The
   release build jobs get `id-token: write` + `attestations: write` solely for
   provenance.
+- The release `publish` job, the only one that can read the signing key, uses
+  no actions at all, only `run:` steps with the runner's own tools. An action
+  there could read the key, and Dependabot's minor and patch action updates
+  merge without review. Keep it that way: no `uses:` in that job.
 - Every action is pinned to a full commit SHA with the version in a comment.
   Dependabot (`.github/dependabot.yml`) proposes updates weekly.
 - `main` is protected: the six `ci.yml` jobs (Version consistency, Linux,

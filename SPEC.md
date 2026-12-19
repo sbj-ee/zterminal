@@ -626,7 +626,7 @@ Environment variables read: `XDG_CONFIG_HOME`, `SHELL`; tests/dev only:
 
 All workflows: top-level `permissions: contents: read`; every action pinned to
 a full commit SHA with its version in a comment (checkout v7.0.1,
-upload-artifact v7.0.2, download-artifact v8.0.2,
+upload-artifact v7.0.2,
 attest-build-provenance v4.2.2, cache/restore + cache/save v6.1.0).
 
 ### 11.1 `ci.yml` — on push to `main`, every pull request, and `workflow_dispatch`
