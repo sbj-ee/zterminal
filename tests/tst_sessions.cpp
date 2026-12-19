@@ -641,7 +641,7 @@ private slots:
 
     void importReviewWarnsAboutWeakAlgorithms()
     {
-        const auto weak = [this](const QString &extra) { return weakSshAlgorithms(importedSsh(extra)); };
+        const auto weak = [](const QString &extra) { return weakSshAlgorithms(importedSsh(extra)); };
         QCOMPARE(weak(QStringLiteral("-c 3des-cbc,aes256-ctr -m hmac-md5,hmac-sha2-256")),
                  (QStringList{QStringLiteral("3des-cbc"), QStringLiteral("hmac-md5")}));
         QCOMPARE(weak(QStringLiteral("-o KexAlgorithms=+diffie-hellman-group1-sha1 -o HostKeyAlgorithms=+ssh-dss,ssh-rsa")),
