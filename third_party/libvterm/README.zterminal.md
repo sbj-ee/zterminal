@@ -3,7 +3,7 @@
 - Upstream: https://www.leonerd.org.uk/code/libvterm/ (Paul Evans), MIT License (see `LICENSE`).
 - Version: **0.3.3**, from `libvterm-0.3.3.tar.gz`
   (sha256 `09156f43dd2128bd347cbeebe50d9a571d32c64e0cf18d211197946aff7226e0`).
-- Imported unmodified except for the fourteen local patches listed below: `include/`, `src/` (including the pre-generated `src/encoding/*.inc`
+- Imported unmodified except for the fifteen local patches listed below: `include/`, `src/` (including the pre-generated `src/encoding/*.inc`
   and `src/fullwidth.inc`), and `LICENSE`. Upstream's `Makefile`, `bin/` and `t/` were not imported.
 - Built as a static library by `third_party/libvterm/CMakeLists.txt` (zterminal's own file).
 
@@ -77,6 +77,13 @@ bounds. Each is marked `zterminal patch` in the source:
     restore it and DECRQSS reports it. zterminal draws it (`core/Contrast.hpp`).
     Covered by `tst_terminal::dimBlendsTowardBackground` and the other `dim*`
     tests and by `tst_scrollback::dimSurvivesScrollback`.
+
+15. **OSC 52 to the fallback** (`state.c`, `on_osc()`): without selection
+    callbacks, upstream swallows OSC 52; now it goes to the OSC fallback like
+    any unknown command. zterminal decodes it itself (`core/Terminal`,
+    `finishClipboardWrite()`), because `osc_selection()` loses the end of data
+    split across reads and reports a split query as "clear". Covered by
+    `tst_terminal::clipboardWriteDecodes`.
 
 Re-apply them (or check that upstream fixed them) when updating. Covered by
 `tst_terminal::resizeAfterOutputDoesNotAbort`, `wideCharInOneColumn`,

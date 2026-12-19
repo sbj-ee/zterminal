@@ -704,6 +704,102 @@ private slots:
         QCOMPARE(t.cursorShape(), int(VTERM_PROP_CURSORSHAPE_BLOCK));
     }
 
+    // OSC 52: write only, off by default, strict.
+    void clipboardWriteOffByDefault()
+    {
+        Terminal t(5, 20);
+        QSignalSpy spy(&t, &Terminal::clipboardWriteRequested);
+        t.feed("\x1b]52;c;aGk=\x07ok");
+        QCOMPARE(spy.count(), 0);
+        QCOMPARE(t.lineText(0), QStringLiteral("ok"));
+        // Turned on in the middle of a sequence: that one still doesn't count.
+        t.feed("\x1b]52;c;aG");
+        t.setClipboardWriteEnabled(true);
+        t.feed("k=\x07");
+        QCOMPARE(spy.count(), 0);
+        t.feed("\x1b]52;c;aGk=\x07");
+        QCOMPARE(spy.count(), 1);
+        // Turned off in the middle.
+        t.feed("\x1b]52;c;aG");
+        t.setClipboardWriteEnabled(false);
+        t.feed("k=\x07");
+        QCOMPARE(spy.count(), 1);
+    }
+
+    void clipboardWriteDecodes_data()
+    {
+        QTest::addColumn<QByteArray>("seq");
+        QTest::addColumn<QString>("text"); // null: ignored
+        QTest::addColumn<bool>("clipboard");
+        QTest::addColumn<bool>("primary");
+        const QString hi = QStringLiteral("hi");
+        QTest::newRow("c, BEL") << QByteArray("\x1b]52;c;aGk=\x07") << hi << true << false;
+        QTest::newRow("c, ST") << QByteArray("\x1b]52;c;aGk=\x1b\\") << hi << true << false;
+        QTest::newRow("no target (tmux)") << QByteArray("\x1b]52;;aGk=\x07") << hi << true << false;
+        QTest::newRow("unpadded") << QByteArray("\x1b]52;c;aGk\x07") << hi << true << false;
+        QTest::newRow("p") << QByteArray("\x1b]52;p;aGk=\x07") << hi << false << true;
+        QTest::newRow("pc") << QByteArray("\x1b]52;pc;aGk=\x07") << hi << true << true;
+        QTest::newRow("cut buffer") << QByteArray("\x1b]52;0;aGk=\x07") << QString() << false << false;
+        QTest::newRow("query") << QByteArray("\x1b]52;c;?\x07") << QString() << false << false;
+        QTest::newRow("empty (clear)") << QByteArray("\x1b]52;c;\x07") << QString() << false << false;
+        QTest::newRow("no separator") << QByteArray("\x1b]52;c\x07") << QString() << false << false;
+        QTest::newRow("not base64") << QByteArray("\x1b]52;c;a*k=\x07") << QString() << false << false;
+        QTest::newRow("not UTF-8") << "\x1b]52;c;" + QByteArray("a\xff").toBase64() + "\x07" << QString() << false << false;
+        QTest::newRow("cancelled") << QByteArray("\x1b]52;c;aGk=\x18") << QString() << false << false;
+        QTest::newRow("controls") << "\x1b]52;c;" + QByteArray("a\tb\r\nc\x1b[31m\x07\x7f\xc2\x9b" "d").toBase64() + "\x07"
+                                  << QStringLiteral("a\tb\r\nc[31md") << true << false;
+        QTest::newRow("only controls") << "\x1b]52;c;" + QByteArray("\x1b\x07").toBase64() + "\x07" << QString() << false << false;
+        QTest::newRow("unicode") << "\x1b]52;c;" + QByteArray("\xc3\xa9 \xf0\x9f\x98\x80").toBase64() + "\x07"
+                                 << QString::fromUtf8("\xc3\xa9 \xf0\x9f\x98\x80") << true << false;
+    }
+
+    void clipboardWriteDecodes()
+    {
+        QFETCH(QByteArray, seq);
+        QFETCH(QString, text);
+        QFETCH(bool, clipboard);
+        QFETCH(bool, primary);
+        // Whole, and split at every position (reads can end anywhere).
+        for (qsizetype cut = 0; cut < seq.size(); ++cut) {
+            Terminal t(5, 20);
+            t.setClipboardWriteEnabled(true);
+            QSignalSpy spy(&t, &Terminal::clipboardWriteRequested);
+            QSignalSpy out(&t, &Terminal::output);
+            t.feed(seq.left(cut));
+            t.feed(seq.mid(cut));
+            QCOMPARE(spy.count(), text.isNull() ? 0 : 1);
+            QCOMPARE(out.count(), 0); // nothing is ever sent back
+            if (!text.isNull()) {
+                QCOMPARE(spy.at(0).at(0).toString(), text);
+                QCOMPARE(spy.at(0).at(1).toBool(), clipboard);
+                QCOMPARE(spy.at(0).at(2).toBool(), primary);
+            }
+        }
+    }
+
+    void clipboardWriteSizeLimit()
+    {
+        Terminal t(5, 20);
+        t.setClipboardWriteEnabled(true);
+        QSignalSpy spy(&t, &Terminal::clipboardWriteRequested);
+        QSignalSpy big(&t, &Terminal::clipboardWriteTooLarge);
+        auto send = [&t](qsizetype n) {
+            const QByteArray seq = "\x1b]52;c;" + QByteArray(n, 'x').toBase64() + "\x07";
+            for (qsizetype i = 0; i < seq.size(); i += 65536) {
+                t.feed(seq.mid(i, 65536));
+            }
+        };
+        send(Terminal::kMaxClipboardBytes);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toString().size(), Terminal::kMaxClipboardBytes);
+        send(Terminal::kMaxClipboardBytes + 1);
+        send(Terminal::kMaxClipboardBytes * 2);
+        QCOMPARE(spy.count(), 1); // dropped whole, never cut
+        QCOMPARE(big.count(), 2);
+        send(5);
+        QCOMPARE(spy.count(), 2);
+    }
+
     void resetRestoresDefaultCursor()
     {
         Terminal t(5, 20);

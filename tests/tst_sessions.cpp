@@ -403,6 +403,30 @@ private slots:
     }
 
     // ---- JSON export / import -------------------------------------------
+    // Allowing OSC 52 clipboard writes is stored, but never travels in a file.
+    void clipboardWriteStoredNotImported()
+    {
+        QTemporaryDir dir;
+        SessionStore store(dir.path());
+        SessionConfig s = sshSession();
+        QVERIFY(!s.clipboardWrite);
+        s.clipboardWrite = true;
+        QVERIFY(store.save(s));
+        QCOMPARE(store.load(s.name).value(), s);
+
+        QJsonObject o = sessionToJson(s);
+        QVERIFY(!o.contains(QStringLiteral("clipboardWrite")));
+        o.insert(QStringLiteral("clipboardWrite"), true); // a crafted file
+        QVERIFY(!sessionFromJson(o)->clipboardWrite);
+        QVERIFY(!sanitizeImportedSession(s, ImportApproval::Approved).clipboardWrite);
+        // Replacing the saved session by an import turns it off.
+        QString err;
+        const auto r = importSessionsFromJson(store, sessionsToExportJson({s}), SessionImportConflict::Overwrite, &err,
+                                              ImportApproval::Approved);
+        QCOMPARE(r.overwritten, 1);
+        QVERIFY(!store.load(s.name)->clipboardWrite);
+    }
+
     void exportJsonRoundTripAndNoSecrets()
     {
         SessionConfig ssh = sshSession();

@@ -128,6 +128,14 @@ public:
     bool confirmPaste(const QString &text);
     bool pasteConfirmSkipped() const { return m_skipPasteConfirm; }
 
+    // OSC 52 clipboard write for this tab: starts as the saved session says
+    // (else off); Session > Let Programs Set the Clipboard changes the tab only.
+    // Writes count only while this is the visible tab of the active window.
+    bool clipboardWriteAllowed() const;
+    void setClipboardWriteAllowed(bool on);
+    // A program looping OSC 52 causes at most one clipboard change per interval.
+    static constexpr int kClipboardWriteIntervalMs = 100;
+
     // Beeps actually played for BEL (throttled to one per kBellIntervalMs).
     int beepCount() const { return m_beeps; }
     static constexpr int kBellIntervalMs = 250;
@@ -138,8 +146,16 @@ signals:
     void pendingChanged(qint64 remaining);
     void contextMenuRequested(const QPoint &globalPos);
     void needsInputChanged(bool waiting);
+    void clipboardWriteAllowedChanged(bool on);
+    void statusNote(const QString &text); // brief, for the status bar
 
 private:
+    void onClipboardWrite(const QString &text, bool clipboard, bool primary);
+    void applyClipboardWrite();
+    bool mayWriteClipboardNow() const;
+    QTimer *m_clipWriteTimer = nullptr;
+    QString m_clipWriteText;    // newest OSC 52 text per target, not applied yet
+    QString m_primaryWriteText;
     QElapsedTimer m_lastBell;
     int m_beeps = 0;
     void onSessionFinished(int exitCode, bool crashed);

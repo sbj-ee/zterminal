@@ -14,6 +14,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     const int rows = 1 + data[0] % 40;
     const int cols = 1 + (data[0] / 40) % 120;
     Terminal t(rows, cols);
+    t.setClipboardWriteEnabled(true); // OSC 52 decoding
     const QByteArray bytes(reinterpret_cast<const char *>(data + 1), qsizetype(size - 1));
     // Feed in two pieces with a resize between, to cover split sequences.
     const qsizetype half = bytes.size() / 2;

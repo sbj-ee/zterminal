@@ -19,6 +19,7 @@
 #include "ColorScheme.hpp"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -31,6 +32,7 @@
 #include <sodium.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace zterminal {
 
@@ -277,6 +279,18 @@ SessionWidget::SessionWidget(const LaunchRequest &request, const QStringList &or
         m_view->setFocus();
     });
     connect(m_term, &Terminal::titleChanged, this, &SessionWidget::titleChanged);
+    m_clipWriteTimer = new QTimer(this);
+    m_clipWriteTimer->setSingleShot(true);
+    m_clipWriteTimer->setInterval(kClipboardWriteIntervalMs);
+    connect(m_clipWriteTimer, &QTimer::timeout, this, &SessionWidget::applyClipboardWrite);
+    connect(m_term, &Terminal::clipboardWriteRequested, this, &SessionWidget::onClipboardWrite);
+    connect(m_term, &Terminal::clipboardWriteTooLarge, this, [this]() {
+        if (mayWriteClipboardNow()) {
+            emit statusNote(QStringLiteral("Clipboard not changed: the program's text is over %1 MiB")
+                                .arg(Terminal::kMaxClipboardBytes / (1024 * 1024)));
+        }
+    });
+    m_term->setClipboardWriteEnabled(m_saved && m_saved->clipboardWrite);
     // At most one beep per kBellIntervalMs: a program printing BEL in a loop
     // must not flood the desktop's sound/notification system.
     connect(m_term, &Terminal::bell, this, [this]() {
@@ -322,9 +336,77 @@ bool SessionWidget::isLogging() const
 
 void SessionWidget::setSavedSession(const SessionConfig &cfg)
 {
+    // Follow a change of the saved setting, but keep a choice made for this tab
+    // when something else in the session was edited.
+    const bool was = m_saved && m_saved->clipboardWrite;
     m_saved = cfg;
+    if (cfg.clipboardWrite != was) {
+        setClipboardWriteAllowed(cfg.clipboardWrite);
+    }
     applySettings(m_settings);
     emit titleChanged();
+}
+
+bool SessionWidget::clipboardWriteAllowed() const
+{
+    return m_term->clipboardWriteEnabled();
+}
+
+void SessionWidget::setClipboardWriteAllowed(bool on)
+{
+    if (on == m_term->clipboardWriteEnabled()) {
+        return;
+    }
+    m_term->setClipboardWriteEnabled(on);
+    if (!on) {
+        m_clipWriteTimer->stop();
+        m_clipWriteText.clear();
+        m_primaryWriteText.clear();
+    }
+    emit clipboardWriteAllowedChanged(on);
+}
+
+bool SessionWidget::mayWriteClipboardNow() const
+{
+    // Never from a background tab or window: the user wouldn't expect it.
+    return isVisible() && isActiveWindow();
+}
+
+void SessionWidget::onClipboardWrite(const QString &text, bool clipboard, bool primary)
+{
+    if (!mayWriteClipboardNow()) {
+        return;
+    }
+    if (clipboard) {
+        m_clipWriteText = text;
+    }
+    if (primary) {
+        m_primaryWriteText = text;
+    }
+    if (!m_clipWriteTimer->isActive()) {
+        m_clipWriteTimer->start();
+    }
+}
+
+void SessionWidget::applyClipboardWrite()
+{
+    const QString clip = std::exchange(m_clipWriteText, QString());
+    const QString primary = std::exchange(m_primaryWriteText, QString());
+    if (!mayWriteClipboardNow()) {
+        return;
+    }
+    QClipboard *cb = QApplication::clipboard();
+    const bool toPrimary = !primary.isEmpty() && cb->supportsSelection();
+    if (toPrimary) {
+        cb->setText(primary, QClipboard::Selection);
+    }
+    if (!clip.isEmpty()) {
+        cb->setText(clip, QClipboard::Clipboard);
+    }
+    if (!clip.isEmpty() || toPrimary) {
+        emit statusNote(QStringLiteral("Clipboard set by a program in this session (%1 characters)")
+                            .arg(PasteInfo::codePoints(clip.isEmpty() ? primary : clip)));
+    }
 }
 
 void SessionWidget::applySettings(const AppSettings &s)

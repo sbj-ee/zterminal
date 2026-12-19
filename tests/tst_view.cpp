@@ -17,6 +17,7 @@
 #include <QMenuBar>
 #include <QMouseEvent>
 #include <QSettings>
+#include <QStatusBar>
 #include <QSignalSpy>
 #include <QTest>
 #include <QWheelEvent>
@@ -75,6 +76,79 @@ private slots:
     void init()
     {
         QApplication::clipboard()->setText(QString(), QClipboard::Clipboard);
+    }
+
+    // OSC 52 writes reach the clipboard only when allowed, and only from the
+    // visible tab.
+    void programSetsClipboard()
+    {
+        auto clip = []() { return QApplication::clipboard()->text(QClipboard::Clipboard); };
+        const QByteArray hello = "\x1b]52;c;aGVsbG8=\x07";
+        const QByteArray other = "\x1b]52;c;b3RoZXI=\x07";
+        const int wait = SessionWidget::kClipboardWriteIntervalMs * 3;
+        MainWindow w(LaunchRequest{}, {});
+        w.show();
+        w.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        SessionWidget *first = w.currentSession();
+        QAction *allow = w.action(QStringLiteral("allowClipboardWrite"));
+        QVERIFY(allow);
+        QVERIFY(!allow->isChecked());
+        QApplication::clipboard()->setText(QStringLiteral("mine"));
+        first->terminal()->feed(hello);
+        QTest::qWait(wait);
+        QCOMPARE(clip(), QStringLiteral("mine"));
+
+        allow->trigger();
+        QVERIFY(first->clipboardWriteAllowed());
+        first->terminal()->feed(hello);
+        QTRY_COMPARE(clip(), QStringLiteral("hello"));
+        QVERIFY(w.statusBar()->currentMessage().contains(QStringLiteral("Clipboard set")));
+        // A burst: the newest wins.
+        first->terminal()->feed(hello + other + hello + other);
+        QTRY_COMPARE(clip(), QStringLiteral("other"));
+
+        // A second tab has its own setting; the first is now in the background.
+        SessionWidget *second = w.addTab(LaunchRequest{}, {}, false);
+        QCOMPARE(w.currentSession(), second);
+        QVERIFY(!allow->isChecked());
+        first->terminal()->feed(hello);
+        QTest::qWait(wait);
+        QCOMPARE(clip(), QStringLiteral("other"));
+
+        // Turning it off drops a write that is still waiting.
+        second->setClipboardWriteAllowed(true);
+        QVERIFY(allow->isChecked());
+        second->terminal()->feed(hello);
+        allow->trigger();
+        QTest::qWait(wait);
+        QCOMPARE(clip(), QStringLiteral("other"));
+    }
+
+    void savedSessionAllowsClipboardWrite()
+    {
+        SessionConfig s;
+        s.name = QStringLiteral("osc52");
+        s.clipboardWrite = true;
+        SessionStore store;
+        QVERIFY(store.save(s));
+        LaunchRequest r;
+        r.kind = LaunchRequest::Kind::SavedSession;
+        r.sessionName = s.name;
+        SessionWidget tab(r, {s.name}, AppSettings{});
+        QVERIFY(tab.clipboardWriteAllowed());
+        // A choice for this tab survives an unrelated edit of the session...
+        tab.setClipboardWriteAllowed(false);
+        s.fontSize = 14;
+        tab.setSavedSession(s);
+        QVERIFY(!tab.clipboardWriteAllowed());
+        // ...and a change of the setting itself applies at once.
+        s.clipboardWrite = false;
+        tab.setSavedSession(s);
+        s.clipboardWrite = true;
+        tab.setSavedSession(s);
+        QVERIFY(tab.clipboardWriteAllowed());
+        QVERIFY(store.remove(s.name));
     }
 
     void dragSelectCopiesToClipboard()

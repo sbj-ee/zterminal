@@ -141,6 +141,7 @@ private:
     QCheckBox *m_useStored = nullptr;
     QCheckBox *m_autoLog = nullptr;
     QCheckBox *m_autoReconnect = nullptr;
+    QCheckBox *m_clipboardWrite = nullptr;
     QSpinBox *m_keepInterval = nullptr;
     QSpinBox *m_keepCount = nullptr;
     QLineEdit *m_sshPassword = nullptr;

@@ -168,6 +168,7 @@ private:
     void updateVaultActions();
     void updateVaultIndicator();
     void updateLoggingUi();
+    void updateClipboardWriteUi();
 
     SessionStore m_store;
     SessionIndex m_index{m_store};

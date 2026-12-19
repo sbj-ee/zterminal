@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace zterminal {
 
@@ -41,6 +42,11 @@ Terminal::Terminal(int rows, int cols, QObject *parent)
         &Terminal::cbSbClear,
     };
     vterm_screen_set_callbacks(m_screen, &callbacks, this);
+    static const VTermStateFallbacks fallbacks = {
+        nullptr /* control */, nullptr /* csi */, &Terminal::cbOsc, nullptr /* dcs */,
+        nullptr /* apc */,     nullptr /* pm */,  nullptr /* sos */,
+    };
+    vterm_screen_set_unrecognised_fallbacks(m_screen, &fallbacks, this);
     vterm_screen_set_damage_merge(m_screen, VTERM_DAMAGE_SCROLL);
     vterm_screen_enable_altscreen(m_screen, 1);
     vterm_screen_enable_reflow(m_screen, true);
@@ -565,6 +571,86 @@ int Terminal::cbSetTermProp(VTermProp prop, VTermValue *val, void *user)
     }
     t->m_dirty = true;
     return 1;
+}
+
+void Terminal::setClipboardWriteEnabled(bool on)
+{
+    m_clipboardWrite = on;
+    if (!on) {
+        m_osc52Active = false;
+        m_osc52Buf = QByteArray();
+    }
+}
+
+int Terminal::cbOsc(int command, VTermStringFragment frag, void *user)
+{
+    if (command != 52) {
+        return 0;
+    }
+    auto *t = static_cast<Terminal *>(user);
+    if (!t->m_clipboardWrite) {
+        return 1; // ignored, nothing buffered
+    }
+    if (frag.initial) {
+        t->m_osc52Active = true;
+        t->m_osc52TooLarge = false;
+        t->m_osc52Buf.clear();
+    }
+    if (!t->m_osc52Active) {
+        return 1; // turned on in the middle of a sequence
+    }
+    // Base64 of the largest text, plus room for the target letters.
+    constexpr qsizetype kMaxEncoded = (kMaxClipboardBytes + 2) / 3 * 4 + 16;
+    if (!t->m_osc52TooLarge && frag.len > 0) {
+        if (static_cast<qsizetype>(frag.len) > kMaxEncoded - t->m_osc52Buf.size()) {
+            t->m_osc52TooLarge = true;
+            t->m_osc52Buf = QByteArray();
+        } else {
+            t->m_osc52Buf.append(frag.str, static_cast<qsizetype>(frag.len));
+        }
+    }
+    if (frag.final) {
+        t->finishClipboardWrite();
+    }
+    return 1;
+}
+
+void Terminal::finishClipboardWrite()
+{
+    const QByteArray request = std::exchange(m_osc52Buf, QByteArray());
+    m_osc52Active = false;
+    if (m_osc52TooLarge) {
+        emit clipboardWriteTooLarge();
+        return;
+    }
+    const qsizetype sep = request.indexOf(';');
+    if (sep < 0) {
+        return;
+    }
+    const QByteArray targets = request.left(sep);
+    const bool clipboard = targets.isEmpty() || targets.contains('c') || targets.contains('s');
+    const bool primary = targets.contains('p');
+    if (!clipboard && !primary) {
+        return; // cut buffers and the secondary selection don't exist here
+    }
+    // Strict: "?" (a query) and anything else that isn't base64 is ignored.
+    const auto decoded = QByteArray::fromBase64Encoding(request.mid(sep + 1), QByteArray::AbortOnBase64DecodingErrors);
+    if (!decoded) {
+        return;
+    }
+    if ((*decoded).size() > kMaxClipboardBytes) {
+        emit clipboardWriteTooLarge();
+        return;
+    }
+    if (!(*decoded).isValidUtf8()) {
+        return;
+    }
+    QString text = QString::fromUtf8(*decoded);
+    // Other programs paste this too, and may not filter escape sequences.
+    text.removeIf([](QChar c) { return c != QLatin1Char('\n') && isPasteControl(c.unicode()); });
+    if (!text.isEmpty()) {
+        emit clipboardWriteRequested(text, clipboard, primary);
+    }
 }
 
 int Terminal::cbBell(void *user)

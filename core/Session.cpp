@@ -178,7 +178,7 @@ bool SessionConfig::operator==(const SessionConfig &o) const
         && useStoredPassword == o.useStoredPassword && credentialProfile == o.credentialProfile
         && loginUser == o.loginUser && autoLog == o.autoLog
         && keepaliveInterval == o.keepaliveInterval && keepaliveCountMax == o.keepaliveCountMax
-        && autoReconnect == o.autoReconnect && approved == o.approved
+        && autoReconnect == o.autoReconnect && clipboardWrite == o.clipboardWrite && approved == o.approved
         && fontFamily == o.fontFamily && fontSize == o.fontSize && colorScheme == o.colorScheme;
 }
 

@@ -181,6 +181,13 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
         "SSH: when the connection drops (network error), retry after 2, 4, 8 \u2026 up to 60 s, with Cancel. "
         "Never after a clean exit. Serial ports always reopen when the device comes back."));
     typeForm->addRow(m_autoReconnect);
+    m_clipboardWrite = new QCheckBox(QStringLiteral("Let programs set the clipboard (OSC 52)"));
+    m_clipboardWrite->setObjectName(QStringLiteral("clipboardWrite"));
+    m_clipboardWrite->setToolTip(QStringLiteral(
+        "Copying in tmux or vim on the remote host also fills this computer's clipboard. Any program or file shown "
+        "in the session can then replace the clipboard, so turn it on only for hosts you trust. Programs can never "
+        "read the clipboard."));
+    typeForm->addRow(m_clipboardWrite);
     connLayout->addLayout(typeForm);
 
     m_sshBox = new QGroupBox(QStringLiteral("SSH (runs the system ssh)"));
@@ -793,6 +800,7 @@ SessionConfig SessionDialog::config() const
     c.favorite = m_favorite->isChecked();
     c.autoLog = m_autoLog->isChecked();
     c.autoReconnect = m_autoReconnect->isChecked();
+    c.clipboardWrite = m_clipboardWrite->isChecked();
     if (c.type == SessionConfig::Type::Ssh) {
         c.keepaliveInterval = m_keepInterval->value();
         c.keepaliveCountMax = m_keepCount->value();
@@ -836,6 +844,7 @@ void SessionDialog::setConfig(const SessionConfig &s)
     m_favorite->setChecked(s.favorite);
     m_autoLog->setChecked(s.autoLog);
     m_autoReconnect->setChecked(s.autoReconnect);
+    m_clipboardWrite->setChecked(s.clipboardWrite);
     m_keepInterval->setValue(s.keepaliveInterval);
     m_keepCount->setValue(s.keepaliveCountMax);
     m_keepCount->setEnabled(s.keepaliveInterval > 0);

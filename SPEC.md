@@ -61,6 +61,7 @@ Behavioural reference: README "Features" and the sections it links. Summary:
 | Scrollback | 100,000 lines/tab default or Unlimited; zlib-compressed | `core/Scrollback` |
 | Selection / clipboard | Select copies to PRIMARY (+ CLIPBOARD unless off); right-click pastes CLIPBOARD; middle-click configurable; Shift overrides mouse grab; ⌘C/⌘V on macOS | `core/Selection`, `core/MouseSettings` |
 | Safe paste | Multi-line paste confirmation; C0 (except tab/newlines), DEL, C1, ESC stripped | `core/PasteGuard`, `app/PasteConfirmDialog` |
+| Program clipboard write | OSC 52 write, off by default; per saved session (`session/clipboardWrite`) or per tab (Session menu). Visible tab of the active window only; valid UTF-8 up to 1 MiB, controls stripped; query and clear ignored; never imported or exported | `core/Terminal`, `app/SessionWidget` |
 | Titles | OSC 0/2 cut at 4 KB; control and bidi formatting characters removed; window title `zterminal <ver> — <session>` | `core/WindowTitle` |
 | Find | Ctrl+Shift+F over scrollback + screen; case, regex, wrap, highlight all, count | `core/TerminalSearch`, `app/FindBar` |
 | Saved sessions | One INI per session; never a password. Optional `session/folder` (nested path of any depth), `session/tags`, `session/favorite` (1.11.0); shown in a folder tree with filter, Quick Connect (`Ctrl+Shift+K`) and folder/bulk actions | `core/SessionStore`, `core/SessionIndex`, `app/SessionDialog`, `app/QuickConnectDialog` |
@@ -91,7 +92,7 @@ Deliberate, from README "Status and known gaps" and `docs/PLAN.md`:
 - No hand-off to a running instance (a separately started `zt` is its own
   process with its own vault unlock); no `zterminal://` URLs.
 - No built-in SSH or Telnet/raw TCP implementation; no PuTTY session import.
-- Not implemented: OSC 52 clipboard write (OSC 52 read is never allowed), OSC 8
+- Not implemented: OSC 52 clipboard read (never allowed), OSC 8
   hyperlinks / click-to-open URLs, sixel/kitty graphics, vttest/esctest
   conformance baseline.
 - Platforms: no Windows, no Intel Mac, no Linux arm64 package.
@@ -172,7 +173,7 @@ none is given (single-config generators).
   `src/fullwidth.inc`), `LICENSE`. Not imported: upstream `Makefile`, `bin/`, `t/`.
 - Built from the nine `src/*.c` files listed in
   `third_party/libvterm/CMakeLists.txt` as static `vterm`.
-- **Fourteen local patches**, each marked `zterminal patch` in the source and
+- **Fifteen local patches**, each marked `zterminal patch` in the source and
   documented in `third_party/libvterm/README.zterminal.md`:
   1–13 are memory-safety / UB / hang fixes found by fuzzing (out-of-bounds
   read and `abort()` in `resize_buffer`, wide-char NULL write, CSI/OSC numeric
@@ -185,13 +186,15 @@ none is given (single-config generators).
   attributes); SGR 2 sets, SGR 22/SGR 0 clear, DECSC/DECRC save/restore,
   DECRQSS reports. Rendered by `core/Contrast.hpp` (foreground blended toward
   the cell background keeping 66 %, then held to ≥ 3:1 contrast).
+  **15** passes OSC 52 to the OSC fallback when no selection callbacks are set;
+  `core/Terminal` decodes it.
 - Regression tests: `tst_terminal` (`resizeAfterOutputDoesNotAbort`,
   `wideCharInOneColumn`, `hugeCsiArguments`, `tooManyCsiArguments`,
   `scrollRegionAfterShrink`, `oscEscC0AtChunkEnd`, `repWithoutPreviousChar`,
   `restoreCursorAfterShrink`, `utf8C1DoesNotMoveCursorBack`,
   `doubleWidthLineInOneColumn`, `dim*`), `tst_scrollback::dimSurvivesScrollback`.
 - **Updating libvterm:** replace `include/` and `src/`, update version and hash
-  in `README.zterminal.md`, re-apply (or confirm upstream fixed) all 14 patches,
+  in `README.zterminal.md`, re-apply (or confirm upstream fixed) all 15 patches,
   run the full suite including the Sanitizers and Fuzz jobs.
 
 ### 4.5 Vault
@@ -608,7 +611,7 @@ that directory on both platforms.
 |---|---|---|
 | `<ini>/zterminal/zterminal.ini` | QSettings INI (org `zterminal`, app `zterminal`) | Global preferences: `appearance/*`, `clipboard/*`, `logging/*`, `mouse/*`, `terminal/scrollbackLines`, `updates/checkOnStartup`, `vault/autoLock*`, `view/menuBarVisible` (see `app/AppSettings.cpp`); watched with `QFileSystemWatcher` so all windows apply changes |
 | `<config>/zterminal/folders.ini` | INI, owner-only | `[colors]` percent-encoded folder path = palette color id (1.11.0) |
-| `<config>/zterminal/sessions/<name>.ini` | INI, owner-only | `[session]` name/type/approved/autoReconnect/folder/tags/favorite, `[ssh]` host/user/port/keyFile/jumpHost/extraArgs/keepalive*/authFromVault/credentialProfile, `[serial]` device/baud/data/parity/stop/flow/delays/localEcho/loginUser/enterSends, `[appearance]` per-session scheme/font. Never a password |
+| `<config>/zterminal/sessions/<name>.ini` | INI, owner-only | `[session]` name/type/approved/autoReconnect/clipboardWrite/folder/tags/favorite, `[ssh]` host/user/port/keyFile/jumpHost/extraArgs/keepalive*/authFromVault/credentialProfile, `[serial]` device/baud/data/parity/stop/flow/delays/localEcho/loginUser/enterSends, `[appearance]` per-session scheme/font. Never a password |
 | `<config>/zterminal/groups/<name>.ini` | INI, owner-only | `[group]` name, `version=1`, `openIn`, `staggerMs` (0–5000, default 250), `focusIndex`; `[member]` array of session names |
 | `<config>/zterminal/vault.bin` | binary (§4.5) | plus `vault.bin.lock` (`flock` for read-modify-write across processes) and `vault.bin.pending-deletions` |
 | `<config>/zterminal/update-state.ini` | INI | last check time, skipped version |

@@ -127,6 +127,14 @@ public:
     // formatting characters (U+061C, U+200E/F, U+202A-202E, U+2066-2069)
     // removed, so a title can't reorder or hide text in the window/tab title.
     static QString sanitizeTitle(const QString &title);
+    // OSC 52 clipboard write (tmux, vim, ... on a remote host). Off by default:
+    // it lets program output replace the clipboard. Only writes exist: a query
+    // ("?") is never answered and an empty or invalid write changes nothing, so
+    // output can't read or clear the clipboard.
+    void setClipboardWriteEnabled(bool on);
+    bool clipboardWriteEnabled() const { return m_clipboardWrite; }
+    // Largest decoded OSC 52 text accepted; a bigger one is dropped whole.
+    static constexpr qsizetype kMaxClipboardBytes = 1024 * 1024;
     // Longest title (UTF-8 bytes) accepted from OSC 0/2; the rest is dropped.
     static constexpr qsizetype kMaxTitleBytes = 4096;
 
@@ -135,6 +143,10 @@ signals:
     void damaged();                      // repaint needed
     void titleChanged(const QString &title);
     void bell();
+    // OSC 52 text, control characters except tab and line breaks removed;
+    // never empty. Targets: CLIPBOARD ("c", "s" or none) and/or PRIMARY ("p").
+    void clipboardWriteRequested(const QString &text, bool clipboard, bool primary);
+    void clipboardWriteTooLarge();
     // `count` lines moved from the screen into history; `dropped` old lines discarded.
     void scrolledIntoHistory(int count, int dropped);
     void scrollbackCleared();
@@ -147,6 +159,8 @@ private:
     static int cbPushLine(int cols, const VTermScreenCell *cells, void *user);
     static int cbPopLine(int cols, VTermScreenCell *cells, void *user);
     static int cbSbClear(void *user);
+    static int cbOsc(int command, VTermStringFragment frag, void *user);
+    void finishClipboardWrite();
     static void cbOutput(const char *s, size_t len, void *user);
 
     Cell convert(const VTermScreenCell &c) const;
@@ -185,6 +199,10 @@ private:
     int m_mouseMode = VTERM_PROP_MOUSE_NONE;
     QString m_title;
     QByteArray m_titleBuf;
+    bool m_clipboardWrite = false;
+    bool m_osc52Active = false; // saw this sequence's start
+    bool m_osc52TooLarge = false;
+    QByteArray m_osc52Buf;      // "<targets>;<base64>"
     bool m_dirty = false;
     int m_pushed = 0;
     int m_dropped = 0;

@@ -8,6 +8,15 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.12.0 — 2026-12-19
+
+### Added
+- **Programs can set the clipboard (OSC 52 write), if you allow it.** Copying in tmux or vim on a remote host can fill the local clipboard. Off by default: allow it per saved session (**Let programs set the clipboard (OSC 52)**) or for one tab (Session → **Let Programs Set the Clipboard**). Only the visible tab of the active window can change the clipboard, and the status bar says when it happens. Programs can never read or clear it. Control characters are removed, and text that isn't valid UTF-8 or is over 1 MiB is dropped. Import files can't turn it on, and exports leave it out.
+- libvterm local patch 15 hands OSC 52 to zterminal's own decoder, because the bundled one loses the end of data split across reads.
+
+### Tests
+- `tst_terminal`: OSC 52 off by default, targets, padding, invalid input and queries, each split at every byte, and the size limit. `tst_view`: the tab setting, background tabs and saved sessions. `tst_sessions`: storage, export and import. The terminal fuzzer decodes OSC 52 too.
+
 ## 1.11.3 — 2026-12-19
 
 ### Security
