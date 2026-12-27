@@ -269,7 +269,7 @@ private slots:
         f.click(f.at(2, 0), Qt::RightButton);
         // Step 3: drag across a single word selects and copies it again.
         QTest::qWait(QApplication::doubleClickInterval() + 50);
-        f.drag(f.at(0, 11, true), f.at(0, 16, true));
+        f.drag(f.at(0, 11), f.at(0, 16));
         QCOMPARE(f.view.selectedText(), QStringLiteral("gamma"));
         QCOMPARE(QApplication::clipboard()->text(QClipboard::Clipboard), QStringLiteral("gamma"));
     }
