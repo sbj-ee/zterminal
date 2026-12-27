@@ -559,6 +559,8 @@ void TerminalView::focusInEvent(QFocusEvent *e)
 void TerminalView::focusOutEvent(QFocusEvent *e)
 {
     m_focused = false;
+    m_forwardedButtons = Qt::NoButton; // a release may go elsewhere while we're inactive
+    m_pendingPasteButton = Qt::NoButton;
     m_term->sendFocus(false);
     updateBlink();
     viewport()->update();
@@ -741,19 +743,18 @@ void TerminalView::mousePressEvent(QMouseEvent *e)
         break;
     }
     case Qt::RightButton:
-        pasteClipboard();
-        break;
     case Qt::MiddleButton:
-        switch (m_mouse.middleClick) {
-        case MiddleClickAction::PastePrimary:
-            pastePrimary();
-            break;
-        case MiddleClickAction::PasteClipboard:
-            pasteClipboard();
-            break;
-        case MiddleClickAction::Off:
+        // Paste on release, not here: a multi-line paste opens the modal
+        // confirmation dialog, and showing it while the button is still down
+        // makes macOS (Cocoa modal session) keep the button-up from this
+        // window. Qt's Cocoa plugin then reports that button as still held on
+        // the next left press, so Qt doesn't record the press and drops the
+        // drag moves: drag selection stops working (double-click still
+        // highlights, since it happens on the press).
+        if (e->button() == Qt::MiddleButton && m_mouse.middleClick == MiddleClickAction::Off) {
             break;
         }
+        m_pendingPasteButton = e->button();
         break;
     default:
         break;
@@ -769,6 +770,9 @@ void TerminalView::mouseDoubleClickEvent(QMouseEvent *e)
 void TerminalView::mouseMoveEvent(QMouseEvent *e)
 {
     const QPoint pos = e->position().toPoint();
+    if (m_forwardedButtons && m_term->mouseMode() == VTERM_PROP_MOUSE_NONE) {
+        m_forwardedButtons = Qt::NoButton; // the program turned mouse reporting off mid-drag
+    }
     if (m_forwardedButtons || (forwardsMouse(e) && m_term->mouseMode() == VTERM_PROP_MOUSE_MOVE)) {
         const CellPos c = cellAt(pos, false);
         m_term->sendMouseMove(c.line - firstVisibleLine(), c.col, vtermMods(e->modifiers()));
@@ -794,6 +798,24 @@ void TerminalView::mouseReleaseEvent(QMouseEvent *e)
         const VTermModifier mod = vtermMods(e->modifiers());
         m_term->sendMouseMove(c.line - firstVisibleLine(), c.col, mod);
         m_term->sendMouseButton(vtermButton(e->button()), false, mod);
+        return;
+    }
+    if (e->button() != Qt::NoButton && e->button() == m_pendingPasteButton) {
+        m_pendingPasteButton = Qt::NoButton;
+        if (e->button() == Qt::RightButton) {
+            pasteClipboard();
+        } else {
+            switch (m_mouse.middleClick) {
+            case MiddleClickAction::PastePrimary:
+                pastePrimary();
+                break;
+            case MiddleClickAction::PasteClipboard:
+                pasteClipboard();
+                break;
+            case MiddleClickAction::Off:
+                break;
+            }
+        }
         return;
     }
     if (e->button() == Qt::LeftButton && m_selecting) {

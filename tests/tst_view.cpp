@@ -209,6 +209,87 @@ private slots:
         QCOMPARE(f.out, QByteArray("show vlan\r"));
     }
 
+    void rightAndMiddleClickPasteOnReleaseNotPress()
+    {
+        // A multi-line paste can open the modal confirmation dialog. Opening it
+        // from the press, while the button is still down, left macOS reporting
+        // that button as held afterwards, and Qt then dropped left-drag moves
+        // (drag selection stopped working; double-click still highlighted).
+        // So the paste, and any dialog, waits for the button release.
+        Fixture f;
+        int guardCalls = 0;
+        f.view.setPasteGuard([&](const QString &) {
+            ++guardCalls;
+            return true;
+        });
+        QApplication::clipboard()->setText(QStringLiteral("one\ntwo\n"), QClipboard::Clipboard);
+        const QPoint p = f.at(1, 1);
+
+        f.mouse(QEvent::MouseButtonPress, p, Qt::RightButton);
+        QVERIFY(f.out.isEmpty());
+        QCOMPARE(guardCalls, 0);
+        f.mouse(QEvent::MouseButtonRelease, p, Qt::RightButton);
+        QCOMPARE(guardCalls, 1);
+        QCOMPARE(f.out, QByteArray("one\rtwo\r"));
+
+        // Middle-click (paste PRIMARY by default) likewise.
+        f.out.clear();
+        MouseSettings m;
+        m.middleClick = MiddleClickAction::PasteClipboard;
+        f.view.setMouseSettings(m);
+        f.mouse(QEvent::MouseButtonPress, p, Qt::MiddleButton);
+        QVERIFY(f.out.isEmpty());
+        QCOMPARE(guardCalls, 1);
+        f.mouse(QEvent::MouseButtonRelease, p, Qt::MiddleButton);
+        QCOMPARE(guardCalls, 2);
+        QCOMPARE(f.out, QByteArray("one\rtwo\r"));
+
+        // A release without its own press (press went to the Ctrl+right menu) pastes nothing.
+        f.out.clear();
+        f.mouse(QEvent::MouseButtonPress, p, Qt::RightButton, Qt::ControlModifier);
+        f.mouse(QEvent::MouseButtonRelease, p, Qt::RightButton, Qt::ControlModifier);
+        f.mouse(QEvent::MouseButtonRelease, p, Qt::RightButton);
+        QVERIFY(f.out.isEmpty());
+        QCOMPARE(guardCalls, 2);
+    }
+
+    void dragSelectWorksAfterMultilineRightClickPaste()
+    {
+        Fixture f;
+        f.term.feed("alpha beta gamma\r\nsecond line here\r\nthird line");
+        f.view.setPasteGuard([](const QString &) { return true; });
+        // Step 1: double-click a word.
+        f.click(f.at(0, 7, true), Qt::LeftButton);
+        f.click(f.at(0, 7, true), Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(QClipboard::Clipboard), QStringLiteral("beta"));
+        // Step 2: multi-line drag, then right-click paste (guard asked).
+        f.drag(f.at(0, 0), f.at(1, 6));
+        const QString multi = QApplication::clipboard()->text(QClipboard::Clipboard);
+        QVERIFY(multi.contains(QLatin1Char('\n')));
+        f.click(f.at(2, 0), Qt::RightButton);
+        // Step 3: drag across a single word selects and copies it again.
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        f.drag(f.at(0, 11, true), f.at(0, 16, true));
+        QCOMPARE(f.view.selectedText(), QStringLiteral("gamma"));
+        QCOMPARE(QApplication::clipboard()->text(QClipboard::Clipboard), QStringLiteral("gamma"));
+    }
+
+    void forwardedButtonsClearedWhenReportingTurnsOff()
+    {
+        Fixture f;
+        f.term.feed("hello brave world\x1b[?1002h");
+        f.mouse(QEvent::MouseButtonPress, f.at(0, 2, true), Qt::LeftButton);
+        QVERIFY(f.out.startsWith("\x1b[M"));
+        f.term.feed("\x1b[?1002l"); // program stops reporting before the release
+        f.out.clear();
+        f.mouse(QEvent::MouseMove, f.at(0, 8), Qt::LeftButton);
+        f.mouse(QEvent::MouseButtonRelease, f.at(0, 11), Qt::LeftButton);
+        QVERIFY(f.out.isEmpty());
+        // Later drags still select.
+        f.drag(f.at(0, 6), f.at(0, 11));
+        QCOMPARE(f.view.selectedText(), QStringLiteral("brave"));
+    }
+
     void ctrlRightClickOpensMenuInsteadOfPasting()
     {
         Fixture f;

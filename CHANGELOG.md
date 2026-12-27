@@ -8,6 +8,11 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.13.1 — 2026-12-27
+
+### Fixed
+- **macOS: drag selection stopped working after a multi-line right-click (or middle-click) paste.** Right-click and middle-click now paste when the button is released instead of when it is pressed. A multi-line paste opens the modal confirmation dialog, and opening it from the press, while the button was still down, made macOS keep that button's release from the terminal window. Qt's macOS plugin then still counted the button as held, so the next left press wasn't recorded as the start of a drag and Qt dropped the drag movements: dragging across a word selected nothing, while double-clicking it still highlighted the word (and the clipboard kept the earlier multi-line text). Linux was not affected. Also, buttons forwarded to a program that uses mouse reporting are forgotten when the program turns mouse reporting off or the view loses focus, so a lost release can't block drag selection.
+
 ## 1.13.0 — 2026-12-27
 
 ### Added
