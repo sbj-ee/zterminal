@@ -61,12 +61,39 @@ struct ReleaseInfo {
     std::optional<ReleaseAsset> debAsset() const;
     // zterminal-<version>-Darwin.dmg (Apple Silicon DragNDrop package).
     std::optional<ReleaseAsset> dmgAsset() const;
-    // Platform package: .deb on Linux, .dmg on macOS.
+    // zterminal-<pkgver>-1-<arch>.pkg.tar.zst (Arch Linux / Omarchy; pkgrel 1).
+    // arch defaults to archPackageArch(). A prerelease's '-' becomes '.'
+    // because Arch pkgver can't contain '-' (1.0.0-rc.1 -> 1.0.0.rc.1).
+    // nullopt when missing; a package for another architecture doesn't count.
+    std::optional<ReleaseAsset> archAsset(const QString &arch = QString()) const;
+    // The file name this platform expects, for messages when it's missing.
+    QString expectedPackageName() const;
+    // Platform package: .deb on Debian/Ubuntu, .pkg.tar.zst on Arch, .dmg on macOS.
     std::optional<ReleaseAsset> packageAsset() const;
     std::optional<ReleaseAsset> checksumAsset() const;  // "SHA256SUMS"
     std::optional<ReleaseAsset> signatureAsset() const; // "SHA256SUMS.minisig"
     QString versionString() const { return version.toString(); }
 };
+
+// Which Linux package the updater uses. Decided at run time from the package
+// managers installed, so one Linux build serves Debian/Ubuntu and Arch.
+enum class LinuxPackageKind {
+    Deb,  // /usr/bin/apt present (Debian, Ubuntu, ...)
+    Arch, // /usr/bin/pacman present and no /usr/bin/apt (Arch, Omarchy, ...)
+    None, // neither: keeps the .deb behaviour; installing falls back to the release page
+};
+
+// apt wins when both exist; Arch only when pacman is present and apt is not.
+// The paths are parameters so tests can point at temporary files.
+LinuxPackageKind detectLinuxPackageKind(const QString &aptPath = QStringLiteral("/usr/bin/apt"),
+                                        const QString &pacmanPath = QStringLiteral("/usr/bin/pacman"));
+// detectLinuxPackageKind() with the real paths, unless a test overrode it.
+LinuxPackageKind linuxPackageKind();
+void setLinuxPackageKindForTests(std::optional<LinuxPackageKind> kind); // nullopt: detect again
+
+// Arch package architecture name for this CPU ("x86_64", "aarch64", ...), as
+// in makepkg's file name zterminal-<pkgver>-<pkgrel>-<arch>.pkg.tar.zst.
+QString archPackageArch();
 
 // SHA256SUMS ("<64 hex>  <name>" or "<64 hex> *<name>" per line, as written by sha256sum).
 struct ChecksumResult {

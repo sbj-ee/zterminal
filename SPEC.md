@@ -46,6 +46,7 @@ tab, and PuTTY/X11 mouse behaviour. Sessions are a local shell, SSH through the
 - Repository: `sbj-ee/zterminal` (public). License: MIT (`LICENSE`); bundled
   libvterm is MIT (`third_party/libvterm/LICENSE`).
 - Deliverables per release: `zterminal_<ver>_amd64.deb`,
+  `zterminal-<ver>-1-x86_64.pkg.tar.zst` (Arch Linux / Omarchy),
   `zterminal-<ver>-Darwin.dmg`, `SHA256SUMS`, `SHA256SUMS.minisig`.
 - macOS bundle id: `ee.sbj.zterminal`.
 
@@ -316,10 +317,14 @@ The toolchain is **intentionally left unpinned** (maintainer decision,
 - **.deb:** `Depends: qt6-wayland, libqt6serialport6, libsodium23` plus what
   `dpkg-shlibdeps` adds (CI asserts `libqt6network6`); `Recommends: pkexec |
   policykit-1`. Serial use needs membership of `dialout`.
+- **.pkg.tar.zst (Arch):** `depends=(qt6-base qt6-serialport libsodium
+  hicolor-icon-theme)`; `optdepends`: `qt6-wayland` (Wayland platform
+  plugin), `polkit` (in-app updates through pkexec), `openssh` (SSH
+  sessions). Serial use needs membership of `uucp`.
 - **.dmg:** self-contained `zterminal.app` (Qt frameworks/plugins and
   libsodium copied by `macdeployqt`); no Homebrew paths may remain
   (`tools/macos/check-bundle.sh`).
-- Both: system `ssh` for SSH sessions.
+- All: system `ssh` for SSH sessions.
 
 ## 6. Configure, build and test
 
@@ -453,7 +458,29 @@ this name). Section `x11`, arch `amd64`, `SHLIBDEPS ON`. Contents:
 CI checks the `zt`, `zterminal` and askpass paths, `Depends` (serialport,
 sodium, network) and `Recommends` (pkexec).
 
-### 7.2 macOS `.dmg` (`cpack -G DragNDrop`)
+### 7.2 Arch Linux `.pkg.tar.zst` (`packaging/arch/`)
+
+File name `zterminal-<ver>-1-x86_64.pkg.tar.zst` (makepkg's
+`<pkgname>-<pkgver>-<pkgrel>-<arch>`; `pkgrel=1`; the Arch updater depends on
+this name). `packaging/arch/build-pkg.sh [output-dir]` runs as a non-root
+user: it reads the version from `project(zterminal VERSION …)`, writes
+`packaging/arch/PKGBUILD.in` with that `pkgver`, unpacks `git archive HEAD`
+as the source, and runs `makepkg`. The PKGBUILD configures Release with
+`-DCMAKE_INSTALL_PREFIX=/usr`, `-DCMAKE_INSTALL_LIBEXECDIR=libexec` (Arch's
+GNUInstallDirs would otherwise use `lib`, but zterminal looks for its askpass
+helper in `../libexec/zterminal`), `-DZTERMINAL_BUILD_TESTS=OFF` and
+`-DZTERMINAL_DEV_OVERRIDES=OFF`, then installs with `DESTDIR`. Contents: the
+same paths as the `.deb` (§7.1), plus
+`/usr/share/licenses/zterminal/LICENSE`. `options=('!debug')` so no separate
+debug package is produced.
+
+CI (`ci.yml`, job **Arch Linux package**) and the release workflow build it in
+a pinned `archlinux:base-devel` container as an unprivileged user, check
+`.PKGINFO` (`pkgname`, `pkgver = <ver>-1`, `arch = x86_64`, the
+dependencies) and the installed paths, then `pacman -U` it, run
+`zterminal --version`, and remove it.
+
+### 7.3 macOS `.dmg` (`cpack -G DragNDrop`)
 
 File name `zterminal-<ver>-Darwin.dmg`, volume `zterminal <ver>`, no SLA
 prompt; `zterminal.app` at the root next to an `Applications` symlink.
@@ -506,24 +533,30 @@ prompt; `zterminal.app` at the root next to an `Applications` symlink.
      build; `ctest`; `cpack -G DEB`; write `SHA256SUMS.linux`; SLSA provenance
      (`actions/attest-build-provenance`); upload artifact
      `zterminal-release-linux`.
+   - **arch** (`ubuntu-24.04`, `archlinux:base-devel` container):
+     `scripts/check-version.sh --tag vX.Y.Z`; install deps; assert tag ==
+     version; `packaging/arch/build-pkg.sh`; check and install the package;
+     `SHA256SUMS.arch`; provenance; artifact `zterminal-release-arch`.
    - **macos** (`macos-15`): same checks; configure arm64 / 14.0; build; ctest;
      `cpack -G DragNDrop`; `SHA256SUMS.macos`; mount and `check-bundle.sh` +
      `codesign --verify`; provenance; artifact `zterminal-release-macos`.
    - **publish** (`ubuntu-24.04`, `environment: release`, `contents: write`):
      **waits for sbj-ee to approve the deployment** (Actions → run → Review
-     deployments). Concatenates both checksum files into `SHA256SUMS`, runs
+     deployments). Concatenates the three checksum files into `SHA256SUMS`
+     (and checks it has three lines, including the Arch package), runs
      `sha256sum -c`, refuses if `MINISIGN_SECRET_KEY` is empty, signs with
      trusted comment **`zterminal vX.Y.Z SHA256SUMS`**, deletes the temp key,
      re-verifies the signature against the public key read from
      `core/UpdateSigningKey.cpp` **at the tagged commit**, then
      `gh release create vX.Y.Z --title "zterminal X.Y.Z" --generate-notes
      --verify-tag`.
-4. Release assets (exactly four):
+4. Release assets (exactly five):
 
    ```
    zterminal_X.Y.Z_amd64.deb
+   zterminal-X.Y.Z-1-x86_64.pkg.tar.zst
    zterminal-X.Y.Z-Darwin.dmg
-   SHA256SUMS            # "<sha256>  zterminal_X.Y.Z_amd64.deb" and "<sha256>  zterminal-X.Y.Z-Darwin.dmg"
+   SHA256SUMS            # one line each for the .deb, the .pkg.tar.zst and the .dmg
    SHA256SUMS.minisig
    ```
 
@@ -552,9 +585,13 @@ after a release.
   numeric compare, pre-release < release, build metadata ignored, Debian `~`
   read as `-`). Drafts are ignored. Dialog: Install / Later / Skip this version
   (skipped tag stored in `update-state.ini`; anything newer is offered again).
-- **Assets:** Linux selects `zterminal_<ver>_amd64.deb`, macOS
-  `zterminal-<ver>-Darwin.dmg`; both require `SHA256SUMS` and
-  `SHA256SUMS.minisig`. Downloads only from
+- **Assets:** Linux selects `zterminal_<ver>_amd64.deb`, or on Arch Linux
+  (when `/usr/bin/pacman` exists and `/usr/bin/apt` does not)
+  `zterminal-<ver>-1-x86_64.pkg.tar.zst` for the host architecture; with
+  neither package manager it keeps the `.deb`. macOS selects
+  `zterminal-<ver>-Darwin.dmg`. All require `SHA256SUMS` and
+  `SHA256SUMS.minisig`. The package kind is detected at run time
+  (`detectLinuxPackageKind()`), and tests can override it. Downloads only from
   `https://github.com/sbj-ee/zterminal/releases/download/<tag>/<name>`,
   following redirects only to `release-assets.githubusercontent.com` /
   `objects.githubusercontent.com`.
@@ -570,6 +607,12 @@ after a release.
   `sudo apt install`. On success: Restart Now / Later (warning when live
   sessions exist); restart writes a private restore file and launches
   `/usr/bin/zterminal --restore FILE`, which reopens every window and tab.
+- **Install, Arch Linux:** same verification and private copy; `/usr/bin/pkexec
+  /usr/bin/pacman -U --noconfirm <pkg>` (absolute paths). Same fallbacks as
+  Debian/Ubuntu (no pkexec/pacman, not running as `/usr/bin/zterminal`,
+  pkexec dismissed 126 / not authorised 127, pacman failure); the fallback
+  message names the verified `.pkg.tar.zst` and `sudo pacman -U`. The dialog
+  text and messages say pacman / Arch package, never apt / `.deb`.
 - **Install, macOS:** same verification, then opens the `.dmg` for a
   drag-to-Applications install (no automated replace).
 - Releases before 1.3.0 are unsigned; 1.0.x clients only check SHA-256.
@@ -634,13 +677,14 @@ attest-build-provenance v4.2.2, cache/restore + cache/save v6.1.0).
 
 ### 11.1 `ci.yml` — on push to `main`, every pull request, and `workflow_dispatch`
 
-Concurrency `ci-<workflow>-<ref>`, cancel in progress. Seven jobs; the first six
+Concurrency `ci-<workflow>-<ref>`, cancel in progress. Eight jobs; six of them
 are required status checks on `main` (§11.5), *Version increase* is not:
 
 | Job (check name) | Runner | What it does |
 |---|---|---|
 | `version` — **Version consistency** | ubuntu-24.04 | `scripts/check-version.sh` |
 | `linux` — **Linux (ubuntu-24.04)** | ubuntu-24.04 | Release + `-Werror`; build; ctest with the must-run/no-skip assertions (§6.3); `cpack -G DEB` + content/Depends checks; uploads `zterminal-deb` |
+| `arch` — **Arch Linux package** | ubuntu-24.04, `archlinux:base-devel` container (pinned by digest) | installs git, cmake, ninja, qt6-base, qt6-serialport, libsodium; `packaging/arch/build-pkg.sh` as an unprivileged user; `.PKGINFO` and content checks; `pacman -U`, `zterminal --version`, `pacman -R`; uploads `zterminal-arch-pkg` |
 | `macos` — **macOS arm64** | macos-15 | Release + `-Werror`, arm64, 14.0; ctest (+ `tst_globalmenu` must not exist); `cpack -G DragNDrop`; dmg mount, plist, ad-hoc/no-runtime signature check, `--version`, 8 s launch smoke test; uploads `zterminal-macos-arm64-dmg` |
 | `sanitizers` — **Sanitizers (ASan + UBSan, ubuntu-24.04)** | ubuntu-24.04 | RelWithDebInfo, `address,undefined`; full ctest with LSan suppressions |
 | `clang-tidy` — **clang-tidy (ubuntu-24.04)** | ubuntu-24.04 | clang build, tests off; `run-clang-tidy` on `core/`, `app/`, `askpass/`; any finding fails |

@@ -8,6 +8,12 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.13.0 — 2026-12-27
+
+### Added
+- **Arch Linux / Omarchy package.** Releases now include `zterminal-<ver>-1-x86_64.pkg.tar.zst`, built with `makepkg` from `packaging/arch/` in an Arch Linux container. It installs the same files as the `.deb` (`/usr/bin/zterminal`, `zt`, the askpass helper in `/usr/libexec/zterminal`, the desktop entry, icons and license) and depends on `qt6-base`, `qt6-serialport`, `libsodium` and `hicolor-icon-theme`. It is listed in `SHA256SUMS`, which is signed as before. Install it with `sudo pacman -U ./zterminal-<ver>-1-x86_64.pkg.tar.zst`.
+- **In-app updates on Arch Linux.** On a Linux system with `/usr/bin/pacman` and no `/usr/bin/apt`, Help → Check for Updates downloads the `.pkg.tar.zst`, checks the minisign signature and SHA-256 exactly as on Debian/Ubuntu, and installs it with `/usr/bin/pkexec /usr/bin/pacman -U --noconfirm`. The same fallbacks apply when zterminal isn't running from `/usr/bin/zterminal`, when `pkexec` or `pacman` is missing, or when the password prompt is dismissed or the install fails; the fallback message then shows `sudo pacman -U`. CI builds, installs and checks the Arch package on every pull request.
+
 ## 1.12.0 — 2026-12-19
 
 ### Added

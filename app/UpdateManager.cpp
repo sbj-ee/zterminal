@@ -27,6 +27,12 @@ const QString kInstalledBinary = QStringLiteral("/usr/bin/zterminal");
 // Absolute paths: never whatever "pkexec"/"apt" $PATH finds first.
 const QString kPkexec = QStringLiteral("/usr/bin/pkexec");
 const QString kApt = QStringLiteral("/usr/bin/apt");
+const QString kPacman = QStringLiteral("/usr/bin/pacman");
+
+bool isArch(LinuxPackageKind kind)
+{
+    return kind == LinuxPackageKind::Arch;
+}
 } // namespace
 
 UpdateManager &UpdateManager::instance()
@@ -88,6 +94,55 @@ QStringList UpdateManager::installCommand(const QString &debPath)
 {
     // An absolute path makes apt treat the argument as a file, not a package name.
     return {kPkexec, kApt, QStringLiteral("install"), QStringLiteral("-y"), QFileInfo(debPath).absoluteFilePath()};
+}
+
+QStringList UpdateManager::installCommand(const QString &packagePath, LinuxPackageKind kind)
+{
+    if (isArch(kind)) {
+        // -U installs a local package file; --noconfirm answers pacman's prompts.
+        return {kPkexec, kPacman, QStringLiteral("-U"), QStringLiteral("--noconfirm"),
+                QFileInfo(packagePath).absoluteFilePath()};
+    }
+    return installCommand(packagePath);
+}
+
+QString UpdateManager::linuxInstallBlocker(LinuxPackageKind kind, const QString &runningBinary, bool pkexecAvailable,
+                                           bool packageManagerAvailable)
+{
+    if (runningBinary != kInstalledBinary) {
+        if (isArch(kind)) {
+            return QStringLiteral("This zterminal (%1) wasn't installed from the Arch package, so the package can't be "
+                                  "installed in its place automatically.")
+                .arg(runningBinary);
+        }
+        return QStringLiteral("This zterminal (%1) wasn't installed from the .deb, so the package can't be "
+                              "installed in its place automatically.")
+            .arg(runningBinary);
+    }
+    if (!pkexecAvailable || !packageManagerAvailable) {
+        return isArch(kind)
+            ? QStringLiteral("pkexec or pacman isn't available, so the package can't be installed from here.")
+            : QStringLiteral("pkexec or apt isn't available, so the package can't be installed from here.");
+    }
+    return {};
+}
+
+QString UpdateManager::installerFailureReason(LinuxPackageKind kind, int exitCode, bool crashed, const QString &output)
+{
+    Q_UNUSED(crashed);
+    if (exitCode == 126) {
+        return QStringLiteral("The password prompt was dismissed, so nothing was installed.");
+    }
+    if (exitCode == 127) {
+        return QStringLiteral("Not authorised to install packages (pkexec exit 127).");
+    }
+    QString why = QStringLiteral("%1 couldn't install the package (exit %2).")
+                      .arg(isArch(kind) ? QStringLiteral("pacman") : QStringLiteral("apt"))
+                      .arg(exitCode);
+    if (!output.isEmpty()) {
+        why += QLatin1Char('\n') + output.right(600);
+    }
+    return why;
 }
 
 QString UpdateManager::stageVerifiedPackage(const QString &path, const QString &sha256, QTemporaryDir &into,
@@ -279,6 +334,7 @@ void UpdateManager::onDownloadFinished(bool ok, const QString &debPath, const QS
 void UpdateManager::runInstaller()
 {
     const QString pkgName = QFileInfo(m_debPath).fileName();
+    m_installKind = linuxPackageKind();
     // Hand the installer a private copy, re-verified against the signed hash
     // at the last moment.
     m_installDir = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/zterminal-install-XXXXXX"));
@@ -295,6 +351,7 @@ void UpdateManager::runInstaller()
     }
     QString program;
     QStringList args;
+    m_installKind = linuxPackageKind();
     if (!m_testProgram.isEmpty()) {
         program = m_testProgram;
         args = m_testArgs;
@@ -320,17 +377,17 @@ void UpdateManager::runInstaller()
         emit installFinished(true, m_lastMessage);
         return;
 #else
-        // Only replace a packaged install; a build-tree or /usr/local binary
-        // wouldn't be the one apt updates.
-        if (QCoreApplication::applicationFilePath() != kInstalledBinary) {
-            fallback(QStringLiteral("This zterminal (%1) wasn't installed from the .deb, so the package can't be "
-                                    "installed in its place automatically.")
-                         .arg(QCoreApplication::applicationFilePath()));
-            return;
-        }
-        const QStringList cmd = installCommand(staged);
-        if (!QFileInfo(cmd.at(0)).isExecutable() || !QFileInfo(cmd.at(1)).isExecutable()) {
-            fallback(QStringLiteral("pkexec or apt isn't available, so the package can't be installed from here."));
+        // Debian/Ubuntu: pkexec apt install; Arch (Omarchy): pkexec pacman -U.
+        m_installKind = linuxPackageKind();
+        const QStringList cmd = installCommand(staged, m_installKind);
+        // Only replace a packaged install; a build-tree, ~/.local or /usr/local
+        // binary wouldn't be the one apt / pacman updates.
+        const QString running =
+            m_runningBinary.isEmpty() ? QCoreApplication::applicationFilePath() : m_runningBinary;
+        const QString blocker = linuxInstallBlocker(m_installKind, running, QFileInfo(cmd.at(0)).isExecutable(),
+                                                    QFileInfo(cmd.at(1)).isExecutable());
+        if (!blocker.isEmpty()) {
+            fallback(blocker);
             return;
         }
         program = cmd.at(0);
@@ -374,18 +431,7 @@ void UpdateManager::onInstallerFinished(int exitCode, bool crashed)
         m_progress->close();
     }
     if (crashed || exitCode != 0) {
-        QString why;
-        if (exitCode == 126) {
-            why = QStringLiteral("The password prompt was dismissed, so nothing was installed.");
-        } else if (exitCode == 127) {
-            why = QStringLiteral("Not authorised to install packages (pkexec exit 127).");
-        } else {
-            why = QStringLiteral("apt couldn't install the package (exit %1).").arg(exitCode);
-            if (!output.isEmpty()) {
-                why += QLatin1Char('\n') + output.right(600);
-            }
-        }
-        fallback(why);
+        fallback(installerFailureReason(m_installKind, exitCode, crashed, output));
         return;
     }
     setStage(Stage::Done);
@@ -502,9 +548,11 @@ void UpdateManager::fallback(const QString &why)
                        "Applications.\n\nOpening the release page.")
             .arg(why, m_debPath);
 #else
+    const QString manual = m_installKind == LinuxPackageKind::Arch ? QStringLiteral("sudo pacman -U %2")
+                                                                   : QStringLiteral("sudo apt install %2");
     const QString text =
-        QStringLiteral("%1\n\nThe verified package is at:\n%2\n\nInstall it with:\nsudo apt install %2\n\n"
-                       "Opening the release page.")
+        (QStringLiteral("%1\n\nThe verified package is at:\n%2\n\nInstall it with:\n") + manual
+         + QStringLiteral("\n\nOpening the release page."))
             .arg(why, m_debPath);
 #endif
     m_lastMessage = text;

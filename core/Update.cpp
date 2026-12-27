@@ -16,6 +16,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QSysInfo>
 
 namespace zterminal {
 
@@ -211,11 +212,83 @@ std::optional<ReleaseAsset> ReleaseInfo::dmgAsset() const
     return std::nullopt;
 }
 
+namespace {
+std::optional<LinuxPackageKind> &kindOverrideForTests()
+{
+    static std::optional<LinuxPackageKind> kind;
+    return kind;
+}
+} // namespace
+
+LinuxPackageKind detectLinuxPackageKind(const QString &aptPath, const QString &pacmanPath)
+{
+    if (QFileInfo(aptPath).isFile()) {
+        return LinuxPackageKind::Deb;
+    }
+    if (QFileInfo(pacmanPath).isFile()) {
+        return LinuxPackageKind::Arch;
+    }
+    return LinuxPackageKind::None;
+}
+
+LinuxPackageKind linuxPackageKind()
+{
+    if (const std::optional<LinuxPackageKind> &override = kindOverrideForTests()) {
+        return *override;
+    }
+    return detectLinuxPackageKind();
+}
+
+void setLinuxPackageKindForTests(std::optional<LinuxPackageKind> kind)
+{
+    kindOverrideForTests() = kind;
+}
+
+QString archPackageArch()
+{
+    const QString cpu = QSysInfo::currentCpuArchitecture();
+    if (cpu == QLatin1String("arm64")) {
+        return QStringLiteral("aarch64");
+    }
+    return cpu;
+}
+
+std::optional<ReleaseAsset> ReleaseInfo::archAsset(const QString &arch) const
+{
+    QString pkgver = version.toString();
+    pkgver.replace(QLatin1Char('-'), QLatin1Char('.'));
+    const QString wanted =
+        QStringLiteral("zterminal-%1-1-%2.pkg.tar.zst").arg(pkgver, arch.isEmpty() ? archPackageArch() : arch);
+    for (const ReleaseAsset &a : assets) {
+        if (a.name == wanted) {
+            return a;
+        }
+    }
+    return std::nullopt;
+}
+
+QString ReleaseInfo::expectedPackageName() const
+{
+#if defined(Q_OS_MACOS)
+    return QStringLiteral("zterminal-%1-Darwin.dmg").arg(version.toString());
+#else
+    if (linuxPackageKind() == LinuxPackageKind::Arch) {
+        QString pkgver = version.toString();
+        pkgver.replace(QLatin1Char('-'), QLatin1Char('.'));
+        return QStringLiteral("zterminal-%1-1-%2.pkg.tar.zst").arg(pkgver, archPackageArch());
+    }
+    return QStringLiteral("zterminal_%1_amd64.deb").arg(version.toString());
+#endif
+}
+
 std::optional<ReleaseAsset> ReleaseInfo::packageAsset() const
 {
 #if defined(Q_OS_MACOS)
     return dmgAsset();
 #else
+    if (linuxPackageKind() == LinuxPackageKind::Arch) {
+        return archAsset();
+    }
     return debAsset();
 #endif
 }

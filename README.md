@@ -6,10 +6,10 @@ A PuTTY-like terminal emulator for **Linux (amd64)** and **macOS Apple Silicon**
 built with C++20, Qt 6 Widgets, and
 [libvterm](https://www.leonerd.org.uk/code/libvterm/).
 
-**1.12.0** — local shell, SSH, and serial sessions with tabs, an encrypted password
+**1.13.0** — local shell, SSH, and serial sessions with tabs, an encrypted password
 vault, session logging, safe paste, Find, keepalive/reconnect, signed in-app
 updates, and brand colour themes with a theme editor. The version is shown in
-the window title (`zterminal 1.12.0 — <session>`), in Help → About and by
+the window title (`zterminal 1.13.0 — <session>`), in Help → About and by
 `zterminal --version`. Release history: [CHANGELOG.md](CHANGELOG.md). Design
 notes: [docs/PLAN.md](docs/PLAN.md). Build and release specification:
 [SPEC.md](SPEC.md).
@@ -95,9 +95,17 @@ SSH itself.
   Nothing is installed unless `SHA256SUMS` carries a valid minisign signature
   (`SHA256SUMS.minisig`) from the release key built into the app, and the
   package matches it.
-  - **Linux:** downloads `SHA256SUMS` + `.minisig`, then
+  - **Linux (Debian/Ubuntu):** downloads `SHA256SUMS` + `.minisig`, then
     `zterminal_<ver>_amd64.deb`; runs `/usr/bin/pkexec /usr/bin/apt install`
     on a re-verified private copy, offers restart; the restart reopens every window with all of its tabs.
+  - **Linux (Arch Linux / Omarchy):** when `/usr/bin/pacman` is present and
+    `/usr/bin/apt` is not, downloads the same signed `SHA256SUMS` and
+    `zterminal-<ver>-1-x86_64.pkg.tar.zst`, checks them the same way, and runs
+    `/usr/bin/pkexec /usr/bin/pacman -U --noconfirm` on a re-verified private
+    copy. The same fallbacks apply: a copy not running from
+    `/usr/bin/zterminal` (for example `~/.local/bin/zterminal`), missing
+    `pkexec` or `pacman`, a dismissed password prompt, or a failed install
+    keeps the verified package and shows `sudo pacman -U <package>`.
   - **macOS:** same checks for `zterminal-<ver>-Darwin.dmg`, then opens the
     disk image for a drag-to-Applications install (no automated replace).
   - **Upgrading from 1.0.x:** 1.0.x only checks SHA-256, so install the first
@@ -136,16 +144,17 @@ filled in are in [docs/THEMES.md](docs/THEMES.md).
 
 ## Platforms
 
-| | Linux | macOS |
-|---|---|---|
-| Package | `zterminal_<ver>_amd64.deb` | `zterminal-<ver>-Darwin.dmg` (Apple Silicon / arm64, macOS 14+) |
-| Signing | distro packages | ad-hoc signed `.app` — first launch: right-click → **Open** (or System Settings → Privacy & Security → Open Anyway) |
-| Notes | needs `dialout` for serial | Local Network permission prompt; local shell starts in `$HOME` as a **login** shell (Homebrew on PATH); Ctrl-C works |
+| | Linux (Debian/Ubuntu) | Linux (Arch / Omarchy) | macOS |
+|---|---|---|---|
+| Package | `zterminal_<ver>_amd64.deb` | `zterminal-<ver>-1-x86_64.pkg.tar.zst` | `zterminal-<ver>-Darwin.dmg` (Apple Silicon / arm64, macOS 14+) |
+| Signing | distro packages | distro packages | ad-hoc signed `.app` — first launch: right-click → **Open** (or System Settings → Privacy & Security → Open Anyway) |
+| Notes | needs `dialout` for serial | needs `uucp` for serial | Local Network permission prompt; local shell starts in `$HOME` as a **login** shell (Homebrew on PATH); Ctrl-C works |
 
 ## Install
 
 Download the assets for [the latest release](https://github.com/sbj-ee/zterminal/releases/latest)
-(`zterminal_<ver>_amd64.deb` or `zterminal-<ver>-Darwin.dmg`, plus `SHA256SUMS`
+(`zterminal_<ver>_amd64.deb`, `zterminal-<ver>-1-x86_64.pkg.tar.zst` or
+`zterminal-<ver>-Darwin.dmg`, plus `SHA256SUMS`
 and, from the first signed release on, `SHA256SUMS.minisig`).
 
 ```sh
@@ -160,6 +169,13 @@ shasum -a 256 -c --ignore-missing SHA256SUMS      # macOS
 ```sh
 sudo apt install ./zterminal_*_amd64.deb
 # Serial consoles: sudo usermod -aG dialout $USER   # then log out and back in
+```
+
+**Arch Linux / Omarchy:**
+
+```sh
+sudo pacman -U ./zterminal-*-1-x86_64.pkg.tar.zst
+# Serial consoles: sudo usermod -aG uucp $USER      # then log out and back in
 ```
 
 **macOS:** open the `.dmg`, drag **zterminal** to Applications. On first launch,
@@ -519,6 +535,19 @@ cmake --build build
 ./build/app/zterminal
 ```
 
+**Linux (Arch Linux / Omarchy):**
+
+```sh
+sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-serialport libsodium pkgconf
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/app/zterminal
+```
+
+The Arch package is built with `packaging/arch/build-pkg.sh [output-dir]`
+(as a non-root user), which produces
+`zterminal-<ver>-1-x86_64.pkg.tar.zst` from the current commit.
+
 **macOS (Apple Silicon, Homebrew):**
 
 ```sh
@@ -556,7 +585,9 @@ and fails if they skip. Use `ctest -R tst_vault` to run a subset.
 CI (`.github/workflows/ci.yml`) builds and tests every push to `main` and every
 pull request on **Ubuntu 24.04** (Release, warnings as errors, `.deb`
 packaging checks) and **macOS 15** (`macos-15` runner, arm64, `.dmg` packaging and bundle
-checks), plus an ASan/UBSan test run, clang-tidy on `core/`, `app/` and
+checks), builds, installs and checks the **Arch Linux** package
+(`zterminal-<ver>-1-x86_64.pkg.tar.zst`) in an `archlinux:base-devel` container,
+plus an ASan/UBSan test run, clang-tidy on `core/`, `app/` and
 `askpass/`, and 60-second libFuzzer runs of the harnesses in `fuzz/`. A nightly
 workflow fuzzes each harness for 20 minutes (`fuzz-nightly.yml`).
 Pull requests must also raise the version (job **Version increase**, see
@@ -567,11 +598,12 @@ waits for review and is merged by hand.
 
 ```sh
 cd build && cpack -G DEB          # Linux  -> zterminal_<version>_amd64.deb
+packaging/arch/build-pkg.sh       # Arch   -> build-arch/zterminal-<version>-1-x86_64.pkg.tar.zst
 cd build && cpack -G DragNDrop    # macOS  -> zterminal-<version>-Darwin.dmg
 ```
 
 Pushing a `vX.Y.Z` tag that matches `project(zterminal VERSION …)` runs
-`.github/workflows/release.yml`, which builds and publishes both packages plus
+`.github/workflows/release.yml`, which builds and publishes all three packages plus
 `SHA256SUMS` and its minisign signature. Signing needs a one-time key setup:
 see [docs/RELEASING.md](docs/RELEASING.md).
 
@@ -612,7 +644,7 @@ separate Debian changelog or packaging file to edit: `cmake/Packaging.cmake`
   patches: thirteen fixes and faint/SGR 2 (see `third_party/libvterm/README.zterminal.md`)
 - `askpass/` — `zterminal-askpass` (`SSH_ASKPASS` helper)
 - `assets/icons/` — Zorro-Z PNG set (and macOS `.icns` input)
-- `packaging/` — `zt` launcher and `.desktop` file
+- `packaging/` — `zt` launcher and `.desktop` file; `packaging/arch/` — Arch Linux `PKGBUILD` template and build script
 - `cmake/` — packaging, macOS bundle / macdeployqt, compiler warnings
 - `fuzz/` — libFuzzer harnesses and seed corpus
 - `tools/` — macOS bundle check, sanitizer suppressions

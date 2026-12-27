@@ -2,8 +2,10 @@
 
 1. Make sure `project(zterminal VERSION x.y.z)` in `CMakeLists.txt` has the version to release (every PR already bumps it and adds its dated `CHANGELOG.md` entry; change nothing else). **Changelog dates:** each PR writes its heading as `## X.Y.Z — YYYY-MM-DD` with the date it is opened, and updates it if it merges on a later day. There are no "unreleased" headings, and the date is not changed again at release time (that edit would need its own version bump); the GitHub Release records the publication date. The release workflow refuses an undated top heading (`scripts/check-version.sh --tag`).
 2. Merge to `main`, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-3. `.github/workflows/release.yml` builds and tests on Linux and macOS, packages
-   the `.deb` and `.dmg`, writes `SHA256SUMS`, **signs it** with minisign
+3. `.github/workflows/release.yml` builds and tests on Linux (Ubuntu and an
+   Arch Linux container) and macOS, packages the `.deb`, the Arch
+   `.pkg.tar.zst` and the `.dmg`, writes `SHA256SUMS` (one line per
+   package), **signs it** with minisign
    (`SHA256SUMS.minisig`), checks that signature against the public key in
    `core/UpdateSigningKey.cpp` at the tagged commit, and creates the GitHub
    Release. Without the signing secrets, or with no public key in the source,

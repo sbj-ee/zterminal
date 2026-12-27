@@ -1,11 +1,14 @@
 # Publish a release when a v* tag is pushed (e.g. `git push origin v1.0.0`):
-# build + test on Ubuntu 24.04 and macOS 15 (macos-15), package .deb + .dmg, write
-# SHA256SUMS (lists both assets so the Linux updater still finds its .deb line),
+# build + test on Ubuntu 24.04, macOS 15 (macos-15) and Arch Linux (container),
+# package .deb + .dmg + .pkg.tar.zst, write
+# SHA256SUMS (lists all three assets so each updater still finds its line),
 # sign it with minisign (SHA256SUMS.minisig) and create the GitHub Release.
 #
 # In-app updater:
-#   Linux: downloads SHA256SUMS + .minisig (signature checked) + zterminal_<version>_amd64.deb,
+#   Linux (Debian/Ubuntu): downloads SHA256SUMS + .minisig (signature checked) + zterminal_<version>_amd64.deb,
 #          pkexec apt install
+#   Linux (Arch/Omarchy): downloads SHA256SUMS + .minisig (signature checked) +
+#          zterminal-<version>-1-x86_64.pkg.tar.zst, pkexec pacman -U --noconfirm
 #   macOS: downloads SHA256SUMS + .minisig + zterminal-<version>-Darwin.dmg, opens the .dmg
 #          for a drag-to-Applications install (no automated replace).
 name: Release
@@ -171,9 +174,78 @@ jobs:
             build/SHA256SUMS.macos
           if-no-files-found: error
 
+  arch:
+    name: Build Arch Linux ${{ github.ref_name }}
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:base-devel@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36 # base-devel-20261220
+    permissions:
+      contents: read
+      id-token: write     # Sigstore signing for the provenance attestation
+      attestations: write
+    steps:
+      - run: pacman -Syu --noconfirm --needed git cmake ninja qt6-base qt6-serialport libsodium pkgconf
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Before building: the tag must be v$VERSION and the top CHANGELOG
+      # heading dated (not "unreleased"); CMake, CHANGELOG and README agree.
+      - name: Check version and changelog for this tag
+        run: scripts/check-version.sh --tag "${{ github.ref_name }}"
+
+      - name: Tag must match project() VERSION
+        run: |
+          version=$(sed -nE 's/^project\(zterminal VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -n1)
+          tag="${GITHUB_REF_NAME#v}"
+          echo "tag=${{ github.ref_name }} project=$version"
+          if [ "$tag" != "$version" ]; then
+            echo "::error::Tag ${{ github.ref_name }} does not match project(zterminal VERSION $version) in CMakeLists.txt"
+            exit 1
+          fi
+
+      # makepkg refuses to run as root: build as an unprivileged user. The
+      # package is built from git archive of the tagged commit.
+      - name: Build .pkg.tar.zst
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          useradd -m builder
+          chown -R builder "$GITHUB_WORKSPACE"
+          runuser -u builder -- packaging/arch/build-pkg.sh "$GITHUB_WORKSPACE/build-arch"
+
+      - name: Check and checksum the Arch package
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          cd build-arch
+          pkg="zterminal-${version}-1-x86_64.pkg.tar.zst"
+          test -f "$pkg"
+          bsdtar -xOf "$pkg" .PKGINFO | grep -qx "pkgver = ${version}-1"
+          bsdtar -tf "$pkg" | grep -qx 'usr/bin/zterminal'
+          bsdtar -tf "$pkg" | grep -qx 'usr/libexec/zterminal/zterminal-askpass'
+          pacman -U --noconfirm "$pkg"
+          QT_QPA_PLATFORM=offscreen /usr/bin/zterminal --version
+          pacman -R --noconfirm zterminal
+          sha256sum "$pkg" > SHA256SUMS.arch
+          cat SHA256SUMS.arch
+
+      - name: Attest build provenance (.pkg.tar.zst)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: build-arch/zterminal-*-1-x86_64.pkg.tar.zst
+
+      - name: Upload Arch artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zterminal-release-arch
+          path: |
+            build-arch/zterminal-*-1-x86_64.pkg.tar.zst
+            build-arch/SHA256SUMS.arch
+          if-no-files-found: error
+
   publish:
     name: Publish ${{ github.ref_name }}
-    needs: [linux, macos]
+    needs: [linux, macos, arch]
     runs-on: ubuntu-24.04
     # The signing secrets live in the protected "release" environment: this
     # job waits for a required reviewer to approve it, and only v* tags may
@@ -191,7 +263,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for name in zterminal-release-linux zterminal-release-macos; do
+          for name in zterminal-release-linux zterminal-release-macos zterminal-release-arch; do
             gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "dist/$name"
           done
 
@@ -208,11 +280,16 @@ jobs:
           mkdir -p out
           cp dist/zterminal-release-linux/zterminal_${version}_amd64.deb out/
           cp dist/zterminal-release-macos/zterminal-${version}-Darwin.dmg out/
-          # Combined checksums: Linux updater greps for its .deb line; macOS for .dmg.
+          cp dist/zterminal-release-arch/zterminal-${version}-1-x86_64.pkg.tar.zst out/
+          # Combined checksums: the Debian/Ubuntu updater greps for its .deb
+          # line, Arch for its .pkg.tar.zst line, macOS for .dmg.
           {
             cat dist/zterminal-release-linux/SHA256SUMS.linux
             cat dist/zterminal-release-macos/SHA256SUMS.macos
+            cat dist/zterminal-release-arch/SHA256SUMS.arch
           } > out/SHA256SUMS
+          test "$(wc -l < out/SHA256SUMS)" -eq 3
+          grep -q "  zterminal-${version}-1-x86_64.pkg.tar.zst\$" out/SHA256SUMS
           cat out/SHA256SUMS
           (cd out && sha256sum -c SHA256SUMS)
 
@@ -243,6 +320,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             "out/zterminal_${version}_amd64.deb" \
             "out/zterminal-${version}-Darwin.dmg" \
+            "out/zterminal-${version}-1-x86_64.pkg.tar.zst" \
             out/SHA256SUMS \
             out/SHA256SUMS.minisig \
             --repo "$GITHUB_REPOSITORY" \
