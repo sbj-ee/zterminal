@@ -33,6 +33,12 @@
 #include <QTextBrowser>
 
 #include <map>
+#include <utility>
+#include <optional>
+#include <QSysInfo>
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QJsonArray>
 
 using namespace zterminal;
 
@@ -1009,6 +1015,265 @@ private slots:
         QVERIFY(!findTop<QMessageBox>("updateMessage"));
         w.closeTab(0, true);
     }
+
+#if !defined(Q_OS_MACOS)
+    // Linux package-manager detection: apt -> .deb, pacman without apt -> Arch.
+    void linuxPackageDetection()
+    {
+        QTemporaryDir dir;
+        const QString apt = dir.filePath(QStringLiteral("apt"));
+        const QString pacman = dir.filePath(QStringLiteral("pacman"));
+        const QString missingApt = dir.filePath(QStringLiteral("no-apt"));
+        const QString missingPacman = dir.filePath(QStringLiteral("no-pacman"));
+        for (const QString &p : {apt, pacman}) {
+            QFile f(p);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        QCOMPARE(detectLinuxPackageKind(apt, missingPacman), LinuxPackageKind::Deb);
+        QCOMPARE(detectLinuxPackageKind(apt, pacman), LinuxPackageKind::Deb); // apt wins when both exist
+        QCOMPARE(detectLinuxPackageKind(missingApt, pacman), LinuxPackageKind::Arch);
+        QCOMPARE(detectLinuxPackageKind(missingApt, missingPacman), LinuxPackageKind::None);
+        // A directory isn't a package manager.
+        QCOMPARE(detectLinuxPackageKind(dir.path(), dir.path()), LinuxPackageKind::None);
+        // The real paths agree with what's installed on this machine.
+        QCOMPARE(linuxPackageKind(), detectLinuxPackageKind());
+    }
+
+    static ReleaseInfo releaseWithAssets(const QString &tag, const QStringList &names)
+    {
+        QJsonArray assets;
+        for (const QString &n : names) {
+            assets.append(QJsonObject{{QStringLiteral("name"), n},
+                                      {QStringLiteral("browser_download_url"),
+                                       QStringLiteral("https://github.com/sbj-ee/zterminal/releases/download/%1/%2").arg(tag, n)},
+                                      {QStringLiteral("size"), 4096}});
+        }
+        const QJsonObject o{{QStringLiteral("tag_name"), tag},
+                            {QStringLiteral("html_url"), QStringLiteral("https://github.com/sbj-ee/zterminal/releases/tag/") + tag},
+                            {QStringLiteral("assets"), assets}};
+        const auto r = ReleaseInfo::fromJson(QJsonDocument(o).toJson());
+        return r ? *r : ReleaseInfo{};
+    }
+
+    // Arch asset selection: exact name for this version and architecture.
+    void archAssetSelection()
+    {
+        const QString arch = archPackageArch();
+        QCOMPARE(arch, QSysInfo::currentCpuArchitecture() == QLatin1String("arm64") ? QStringLiteral("aarch64")
+                                                                                     : QSysInfo::currentCpuArchitecture());
+        const ReleaseInfo r = releaseWithAssets(
+            QStringLiteral("v0.10.0"),
+            {QStringLiteral("zterminal_0.10.0_amd64.deb"), QStringLiteral("zterminal-0.10.0-Darwin.dmg"),
+             QStringLiteral("zterminal-0.10.0-1-") + arch + QStringLiteral(".pkg.tar.zst"), QStringLiteral("SHA256SUMS"),
+             QStringLiteral("SHA256SUMS.minisig")});
+        QVERIFY(r.archAsset());
+        QCOMPARE(r.archAsset()->name, QStringLiteral("zterminal-0.10.0-1-") + arch + QStringLiteral(".pkg.tar.zst"));
+        QVERIFY(r.archAsset(QStringLiteral("riscv64")) == std::nullopt);
+
+        setLinuxPackageKindForTests(LinuxPackageKind::Arch);
+        QVERIFY(r.packageAsset());
+        QCOMPARE(r.packageAsset()->name, r.archAsset()->name);
+        QCOMPARE(r.expectedPackageName(), r.archAsset()->name);
+        setLinuxPackageKindForTests(LinuxPackageKind::Deb);
+        QCOMPARE(r.packageAsset()->name, QStringLiteral("zterminal_0.10.0_amd64.deb"));
+        QCOMPARE(r.expectedPackageName(), QStringLiteral("zterminal_0.10.0_amd64.deb"));
+        setLinuxPackageKindForTests(LinuxPackageKind::None);
+        QCOMPARE(r.packageAsset()->name, QStringLiteral("zterminal_0.10.0_amd64.deb")); // fallback keeps the .deb
+        setLinuxPackageKindForTests(std::nullopt);
+
+        // Missing Arch package, and one built for another architecture only.
+        const QString other = arch == QLatin1String("aarch64") ? QStringLiteral("x86_64") : QStringLiteral("aarch64");
+        const ReleaseInfo noArch = releaseWithAssets(
+            QStringLiteral("v0.10.0"),
+            {QStringLiteral("zterminal_0.10.0_amd64.deb"), QStringLiteral("zterminal-0.10.0-1-") + other
+                                                               + QStringLiteral(".pkg.tar.zst"),
+             QStringLiteral("zterminal-0.10.0-2-") + arch + QStringLiteral(".pkg.tar.zst")});
+        QVERIFY(!noArch.archAsset()); // pkgrel 2 isn't the released name either
+        setLinuxPackageKindForTests(LinuxPackageKind::Arch);
+        QVERIFY(!noArch.packageAsset());
+        QCOMPARE(noArch.expectedPackageName(), QStringLiteral("zterminal-0.10.0-1-") + arch + QStringLiteral(".pkg.tar.zst"));
+        UpdateDialog dlg(noArch, QStringLiteral("0.9.0"));
+        QVERIFY(!dlg.installButton()->isEnabled());
+        const QString note = dlg.findChild<QLabel *>(QStringLiteral("updateInstallNote"))->text();
+        QVERIFY2(note.contains(noArch.expectedPackageName()), qPrintable(note));
+        QVERIFY(!note.contains(QStringLiteral(".deb")));
+
+        // Dialog copy on Arch names pacman, not apt.
+        UpdateDialog ok(r, QStringLiteral("0.9.0"));
+        QVERIFY(ok.installButton()->isEnabled());
+        const QString how = ok.findChild<QLabel *>(QStringLiteral("updateInstallNote"))->text();
+        QVERIFY2(how.contains(QStringLiteral("pkexec pacman -U")), qPrintable(how));
+        QVERIFY(!how.contains(QStringLiteral("apt")));
+        setLinuxPackageKindForTests(LinuxPackageKind::Deb);
+        UpdateDialog deb(r, QStringLiteral("0.9.0"));
+        QVERIFY(deb.findChild<QLabel *>(QStringLiteral("updateInstallNote"))->text().contains(QStringLiteral("pkexec apt install")));
+        setLinuxPackageKindForTests(std::nullopt);
+
+        // Prerelease: Arch pkgver can't contain '-', so '-' becomes '.'.
+        const ReleaseInfo rc = releaseWithAssets(QStringLiteral("v1.0.0-rc.1"),
+                                                 {QStringLiteral("zterminal-1.0.0.rc.1-1-x86_64.pkg.tar.zst")});
+        QVERIFY(rc.archAsset(QStringLiteral("x86_64")));
+    }
+
+    void archInstallCommandAndFallbacks()
+    {
+        const QString pkg = QStringLiteral("/tmp/zterminal-install-x/zterminal-0.10.0-1-x86_64.pkg.tar.zst");
+        const QStringList want{"/usr/bin/pkexec", "/usr/bin/pacman", "-U", "--noconfirm", pkg};
+        QCOMPARE(UpdateManager::installCommand(pkg, LinuxPackageKind::Arch), want);
+        QCOMPARE(UpdateManager::installCommand(QStringLiteral("z.pkg.tar.zst"), LinuxPackageKind::Arch).last(),
+                 QDir::current().absoluteFilePath(QStringLiteral("z.pkg.tar.zst")));
+        // Deb and None keep the apt command, same as the one-argument form.
+        const QString deb = QStringLiteral("/tmp/zterminal-install-x/zterminal_0.10.0_amd64.deb");
+        QCOMPARE(UpdateManager::installCommand(deb, LinuxPackageKind::Deb), UpdateManager::installCommand(deb));
+        QCOMPARE(UpdateManager::installCommand(deb, LinuxPackageKind::None), UpdateManager::installCommand(deb));
+
+        // Only a copy running from /usr/bin/zterminal is replaced in place.
+        QVERIFY(UpdateManager::linuxInstallBlocker(LinuxPackageKind::Arch, QStringLiteral("/usr/bin/zterminal"), true, true)
+                    .isEmpty());
+        const QString local = UpdateManager::linuxInstallBlocker(
+            LinuxPackageKind::Arch, QStringLiteral("/home/user/.local/bin/zterminal"), true, true);
+        QVERIFY2(local.contains(QStringLiteral("/home/user/.local/bin/zterminal")), qPrintable(local));
+        QVERIFY2(local.contains(QStringLiteral("Arch package")), qPrintable(local));
+        QVERIFY(!local.contains(QStringLiteral(".deb")));
+        QVERIFY(UpdateManager::linuxInstallBlocker(LinuxPackageKind::Deb, QStringLiteral("/usr/local/bin/zterminal"), true, true)
+                    .contains(QStringLiteral(".deb")));
+        // pkexec or pacman missing.
+        for (const auto &flags : {std::pair{false, true}, std::pair{true, false}, std::pair{false, false}}) {
+            const QString why = UpdateManager::linuxInstallBlocker(LinuxPackageKind::Arch, QStringLiteral("/usr/bin/zterminal"),
+                                                                   flags.first, flags.second);
+            QCOMPARE(why, QStringLiteral("pkexec or pacman isn't available, so the package can't be installed from here."));
+        }
+        QVERIFY(UpdateManager::linuxInstallBlocker(LinuxPackageKind::Deb, QStringLiteral("/usr/bin/zterminal"), false, true)
+                    .contains(QStringLiteral("pkexec or apt")));
+
+        // pkexec dismissed (126) / not authorised (127) / pacman failure.
+        QCOMPARE(UpdateManager::installerFailureReason(LinuxPackageKind::Arch, 126, false, QString()),
+                 QStringLiteral("The password prompt was dismissed, so nothing was installed."));
+        QVERIFY(UpdateManager::installerFailureReason(LinuxPackageKind::Arch, 127, false, QString())
+                    .contains(QStringLiteral("Not authorised")));
+        const QString failed = UpdateManager::installerFailureReason(LinuxPackageKind::Arch, 1, false,
+                                                                     QStringLiteral("error: failed to commit transaction"));
+        QVERIFY2(failed.startsWith(QStringLiteral("pacman couldn't install the package (exit 1).")), qPrintable(failed));
+        QVERIFY(failed.contains(QStringLiteral("failed to commit transaction")));
+        QVERIFY(!failed.contains(QStringLiteral("apt")));
+        QVERIFY(UpdateManager::installerFailureReason(LinuxPackageKind::Deb, 1, false, QString())
+                    .startsWith(QStringLiteral("apt couldn't install the package (exit 1).")));
+        QVERIFY(UpdateManager::installerFailureReason(LinuxPackageKind::Deb, 100, false, QString()).contains(QStringLiteral("apt")));
+    }
+
+    // Arch download: same minisign + SHA-256 checks, selecting the .pkg.tar.zst
+    // line of a SHA256SUMS that lists the .deb, .dmg and Arch package.
+    void archDownloadVerifies()
+    {
+        MockGitHub gh;
+        const QString pkgName = QStringLiteral("zterminal-0.10.0-1-") + archPackageArch() + QStringLiteral(".pkg.tar.zst");
+        const QByteArray pkgBytes = QByteArray("\x28\xb5\x2f\xfd fake arch package\n").repeated(64);
+        auto serve = [&](bool goodSum, bool goodSignature) {
+            QJsonObject rel = QJsonDocument::fromJson(fixture(QStringLiteral("release-0.10.0.json"), gh.base())).object();
+            QJsonArray assets = rel.value(QStringLiteral("assets")).toArray();
+            assets.append(QJsonObject{{QStringLiteral("name"), pkgName},
+                                      {QStringLiteral("browser_download_url"), gh.base() + QStringLiteral("/download/v0.10.0/") + pkgName},
+                                      {QStringLiteral("size"), pkgBytes.size()}});
+            rel.insert(QStringLiteral("assets"), assets);
+            gh.routes[QStringLiteral("/latest")].body = QJsonDocument(rel).toJson();
+            gh.routes[QStringLiteral("/download/v0.10.0/") + pkgName].body = pkgBytes;
+            gh.routes[QStringLiteral("/download/v0.10.0/zterminal_0.10.0_amd64.deb")].body = debBytes;
+            const QByteArray sums = sha256Hex(debBytes) + "  zterminal_0.10.0_amd64.deb\n" + sha256Hex(debBytes)
+                + "  zterminal-0.10.0-Darwin.dmg\n"
+                + (goodSum ? sha256Hex(pkgBytes) : sha256Hex("something else")) + "  " + pkgName.toLatin1() + "\n";
+            gh.routes[QStringLiteral("/download/v0.10.0/SHA256SUMS")].body = sums;
+            gh.routes[QStringLiteral("/download/v0.10.0/SHA256SUMS.minisig")].body =
+                goodSignature ? signKey.sign(sums, kSignedComment) : otherKey.sign(sums, kSignedComment);
+        };
+        setLinuxPackageKindForTests(LinuxPackageKind::Arch);
+        const auto rel = [&]() {
+            return *ReleaseInfo::fromJson(gh.routes[QStringLiteral("/latest")].body);
+        };
+
+        serve(true, true);
+        QTemporaryDir dir;
+        UpdateDownloader d;
+        QSignalSpy done(&d, &UpdateDownloader::finished);
+        d.start(rel(), dir.path());
+        QVERIFY(done.wait(5000));
+        auto args = done.takeFirst();
+        QVERIFY2(args.at(0).toBool(), qPrintable(args.at(2).toString()));
+        QCOMPARE(args.at(1).toString(), dir.filePath(pkgName));
+        QCOMPARE(d.verifiedSha256().toLatin1(), sha256Hex(pkgBytes));
+        QVERIFY(gh.requests.contains(QStringLiteral("/download/v0.10.0/") + pkgName));
+        QVERIFY(!gh.requests.contains(QStringLiteral("/download/v0.10.0/zterminal_0.10.0_amd64.deb")));
+
+        // Tampered package: checksum mismatch, deleted.
+        serve(false, true);
+        QTemporaryDir dir2;
+        d.start(rel(), dir2.path());
+        QVERIFY(done.wait(5000));
+        args = done.takeFirst();
+        QVERIFY(!args.at(0).toBool());
+        QVERIFY(args.at(2).toString().contains(QStringLiteral("does not match")));
+        QVERIFY(!QFile::exists(dir2.filePath(pkgName)));
+
+        // Signed by another key: refused before the package is fetched.
+        serve(true, false);
+        QTemporaryDir dir3;
+        gh.requests.clear();
+        d.start(rel(), dir3.path());
+        QVERIFY(done.wait(5000));
+        args = done.takeFirst();
+        QVERIFY(!args.at(0).toBool());
+        QVERIFY2(args.at(2).toString().contains(QStringLiteral("signature is not valid")), qPrintable(args.at(2).toString()));
+        QVERIFY(!gh.requests.contains(QStringLiteral("/download/v0.10.0/") + pkgName));
+
+        // Release without the Arch package: refused, naming the .pkg.tar.zst.
+        gh.routes[QStringLiteral("/latest")].body = fixture(QStringLiteral("release-0.10.0.json"), gh.base());
+        QTemporaryDir dir4;
+        d.start(rel(), dir4.path());
+        QVERIFY(done.wait(5000));
+        args = done.takeFirst();
+        QVERIFY(!args.at(0).toBool());
+        QVERIFY2(args.at(2).toString().contains(QStringLiteral("missing ") + pkgName), qPrintable(args.at(2).toString()));
+
+        // Whole flow on Arch with a stand-in installer that fails like a
+        // dismissed prompt: the fallback names pacman, not apt.
+        serve(true, true);
+        UpdateManager &m = freshManager(gh);
+        m.setInstallerForTests(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), QStringLiteral("exit 126")});
+        QSignalSpy installed(&m, &UpdateManager::installFinished);
+        MainWindow w(parseCommandLine({QStringLiteral("-e"), QStringLiteral("sh"), QStringLiteral("-c"),
+                                       QStringLiteral("exec cat")}),
+                     {});
+        w.show();
+        m.checkNow(&w);
+        QTRY_VERIFY_WITH_TIMEOUT(findTop<UpdateDialog>("updateDialog"), 5000);
+        findTop<UpdateDialog>("updateDialog")->installButton()->click();
+        QVERIFY(installed.wait(10000));
+        args = installed.takeFirst();
+        QVERIFY(!args.at(0).toBool());
+        const QString msg = args.at(1).toString();
+        QVERIFY2(msg.contains(QStringLiteral("password prompt was dismissed")), qPrintable(msg));
+        QVERIFY2(msg.contains(QStringLiteral("sudo pacman -U ")), qPrintable(msg));
+        QVERIFY(!msg.contains(QStringLiteral("apt")));
+        const QString kept = msg.section(QStringLiteral("The verified package is at:\n"), 1).section(QLatin1Char('\n'), 0, 0);
+        QVERIFY2(kept.endsWith(pkgName), qPrintable(kept));
+        QVERIFY(QFile::exists(kept));
+        QDir(QFileInfo(kept).absolutePath()).removeRecursively();
+        closeAllTop();
+
+        // Successful stand-in install of the Arch package.
+        m.setInstallerForTests(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), QStringLiteral("test -f \"$0\"")});
+        m.setRestartHandlerForTests([]() {});
+        m.checkNow(&w);
+        QTRY_VERIFY_WITH_TIMEOUT(findTop<UpdateDialog>("updateDialog"), 5000);
+        findTop<UpdateDialog>("updateDialog")->installButton()->click();
+        QVERIFY(installed.wait(10000));
+        args = installed.takeFirst();
+        QVERIFY2(args.at(0).toBool(), qPrintable(args.at(1).toString()));
+        w.closeTab(0, true);
+        closeAllTop();
+        m.resetForTests();
+        setLinuxPackageKindForTests(std::nullopt);
+    }
+#endif
 
     void restartRestoresAllTabs()
     {

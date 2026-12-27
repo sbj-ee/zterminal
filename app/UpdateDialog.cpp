@@ -64,16 +64,14 @@ UpdateDialog::UpdateDialog(const ReleaseInfo &release, const QString &currentVer
                                     "the disk image so you can drag <tt>zterminal.app</tt> to Applications.</small>")
                          .arg(pkg->name.toHtmlEscaped()));
 #else
+        const QString command = linuxPackageKind() == LinuxPackageKind::Arch ? QStringLiteral("pkexec pacman -U")
+                                                                             : QStringLiteral("pkexec apt install");
         how->setText(QStringLiteral("<small>Install downloads %1 and the signed SHA256SUMS, checks the signature and the SHA256, then runs "
-                                    "<tt>pkexec apt install</tt> (you'll be asked for your password).</small>")
-                         .arg(pkg->name.toHtmlEscaped()));
+                                    "<tt>%2</tt> (you'll be asked for your password).</small>")
+                         .arg(pkg->name.toHtmlEscaped(), command));
 #endif
     } else {
-#if defined(Q_OS_MACOS)
-        const QString expected = QStringLiteral("zterminal-%1-Darwin.dmg").arg(release.versionString());
-#else
-        const QString expected = QStringLiteral("zterminal_%1_amd64.deb").arg(release.versionString());
-#endif
+        const QString expected = release.expectedPackageName();
         how->setText(QStringLiteral("<small>This release has no %1 package with a signed SHA256SUMS file, so it can't be "
                                     "installed from here. Download it from the release page.</small>")
                          .arg(expected));

@@ -1,0 +1,39 @@
+# Arch Linux package for zterminal (x86_64), built by packaging/arch/build-pkg.sh
+# in CI (.github/workflows/ci.yml) and releases (.github/workflows/release.yml).
+# Installs the same files as the .deb (cmake/Packaging.cmake install rules).
+# The build script fills in pkgver from project(zterminal VERSION ...) and
+# copies this file next to a source archive of the commit being built.
+
+pkgname=zterminal
+pkgver=@PKGVER@
+pkgrel=1
+pkgdesc="PuTTY-like terminal emulator (Qt 6, libvterm)"
+arch=('x86_64')
+url="https://github.com/sbj-ee/zterminal"
+license=('MIT')
+depends=('qt6-base' 'qt6-serialport' 'libsodium' 'hicolor-icon-theme')
+optdepends=('qt6-wayland: Wayland platform plugin (PRIMARY selection on Wayland)'
+            'polkit: in-app updates through pkexec'
+            'openssh: SSH sessions')
+options=('!debug')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  # Release packages never honour development environment overrides.
+  cmake -S "$pkgname-$pkgver" -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_INSTALL_LIBEXECDIR=libexec \
+    -DZTERMINAL_BUILD_TESTS=OFF \
+    -DZTERMINAL_DEV_OVERRIDES=OFF
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  # zterminal looks for its askpass helper in ../libexec/zterminal next to
+  # /usr/bin; Arch's GNUInstallDirs would default LIBEXECDIR to lib.
+  test -x "$pkgdir/usr/libexec/zterminal/zterminal-askpass"
+  install -Dm644 "$pkgname-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

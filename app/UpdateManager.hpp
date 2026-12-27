@@ -61,6 +61,20 @@ public:
     // The install command for a downloaded package (program, args); exposed for tests.
     // Absolute paths only: {"/usr/bin/pkexec", "/usr/bin/apt", "install", "-y", <absolute .deb path>}.
     static QStringList installCommand(const QString &debPath);
+    // The install command for the package kind: the apt command above for Deb / None, and
+    // {"/usr/bin/pkexec", "/usr/bin/pacman", "-U", "--noconfirm", <absolute .pkg.tar.zst path>} for Arch.
+    static QStringList installCommand(const QString &packagePath, LinuxPackageKind kind);
+    // Why a Linux update can't be installed in place, or empty when it can:
+    // the running binary isn't /usr/bin/zterminal (a ~/.local or build-tree
+    // copy isn't the one the package manager updates), or pkexec / the
+    // package manager (apt or pacman) is missing.
+    static QString linuxInstallBlocker(LinuxPackageKind kind, const QString &runningBinary, bool pkexecAvailable,
+                                       bool packageManagerAvailable);
+    // Why the installer failed, from its exit status (pkexec: 126 dismissed,
+    // 127 not authorised).
+    static QString installerFailureReason(LinuxPackageKind kind, int exitCode, bool crashed, const QString &output);
+    // Tests: pretend this is the running binary's path (empty: the real one).
+    void setRunningBinaryForTests(const QString &path) { m_runningBinary = path; }
     // Copies the verified package into a fresh private (0700) directory and
     // re-checks its SHA-256 against `sha256` right before it is handed to the
     // installer. Returns the copy's absolute path, or empty (with *error).
@@ -105,6 +119,8 @@ private:
     QString m_debPath;
     QString m_currentVersion;
     QString m_lastMessage;
+    QString m_runningBinary;
+    LinuxPackageKind m_installKind = LinuxPackageKind::Deb;
     QString m_testProgram;
     QStringList m_testArgs;
     std::function<void()> m_restartHandler;

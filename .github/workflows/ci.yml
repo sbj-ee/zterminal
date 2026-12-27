@@ -104,6 +104,66 @@ jobs:
           path: build/zterminal_*_amd64.deb
           if-no-files-found: error
 
+  arch:
+    name: Arch Linux package
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:base-devel@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36 # base-devel-20261220
+    steps:
+      # The container runs as root; git refuses a checkout owned by another user otherwise.
+      - run: pacman -Syu --noconfirm --needed git cmake ninja qt6-base qt6-serialport libsodium pkgconf
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # makepkg refuses to run as root: build as an unprivileged user.
+      - name: Build .pkg.tar.zst
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          useradd -m builder
+          chown -R builder "$GITHUB_WORKSPACE"
+          runuser -u builder -- packaging/arch/build-pkg.sh "$GITHUB_WORKSPACE/build-arch"
+
+      - name: Check package metadata and contents
+        run: |
+          set -euo pipefail
+          cd build-arch
+          version=$(sed -nE 's/^project\(zterminal VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' ../CMakeLists.txt | head -n1)
+          pkg="zterminal-${version}-1-x86_64.pkg.tar.zst"
+          test -f "$pkg"
+          ls -l
+          bsdtar -xOf "$pkg" .PKGINFO
+          bsdtar -xOf "$pkg" .PKGINFO | grep -qx 'pkgname = zterminal'
+          bsdtar -xOf "$pkg" .PKGINFO | grep -qx "pkgver = ${version}-1"
+          bsdtar -xOf "$pkg" .PKGINFO | grep -qx 'arch = x86_64'
+          for dep in qt6-base qt6-serialport libsodium; do
+            bsdtar -xOf "$pkg" .PKGINFO | grep -qx "depend = $dep"
+          done
+          bsdtar -tf "$pkg" | sort
+          for f in usr/bin/zterminal usr/bin/zt usr/libexec/zterminal/zterminal-askpass \
+                   usr/share/applications/zterminal.desktop usr/share/doc/zterminal/copyright \
+                   usr/share/licenses/zterminal/LICENSE usr/share/icons/hicolor/256x256/apps/zterminal.png; do
+            bsdtar -tf "$pkg" | grep -qx "$f"
+          done
+
+      - name: Install, run and remove the package
+        run: |
+          set -euo pipefail
+          pacman -U --noconfirm build-arch/zterminal-*-1-x86_64.pkg.tar.zst
+          pacman -Q zterminal
+          pacman -Qk zterminal
+          QT_QPA_PLATFORM=offscreen /usr/bin/zterminal --version
+          test -x /usr/libexec/zterminal/zterminal-askpass
+          pacman -R --noconfirm zterminal
+          test ! -e /usr/bin/zterminal
+
+      - name: Upload Arch package artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zterminal-arch-pkg
+          path: build-arch/zterminal-*-1-x86_64.pkg.tar.zst
+          if-no-files-found: error
+
   macos:
     name: macOS arm64
     runs-on: macos-15

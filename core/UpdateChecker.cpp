@@ -184,11 +184,7 @@ void UpdateDownloader::start(const ReleaseInfo &release, const QString &dir)
     if (!pkg || !sums || !sig) {
         QStringList missing;
         if (!pkg) {
-#if defined(Q_OS_MACOS)
-            missing << QStringLiteral("zterminal-%1-Darwin.dmg").arg(release.versionString());
-#else
-            missing << QStringLiteral("zterminal_%1_amd64.deb").arg(release.versionString());
-#endif
+            missing << release.expectedPackageName();
         }
         if (!sums) {
             missing << QStringLiteral("SHA256SUMS");
