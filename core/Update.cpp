@@ -233,8 +233,8 @@ LinuxPackageKind detectLinuxPackageKind(const QString &aptPath, const QString &p
 
 LinuxPackageKind linuxPackageKind()
 {
-    if (kindOverrideForTests()) {
-        return *kindOverrideForTests();
+    if (const std::optional<LinuxPackageKind> &override = kindOverrideForTests()) {
+        return *override;
     }
     return detectLinuxPackageKind();
 }
