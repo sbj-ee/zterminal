@@ -157,6 +157,7 @@ private:
     std::function<bool(const QString &)> m_pasteGuard;
     QString m_lastSelectionText; // PRIMARY fallback where the platform has none
     Qt::MouseButtons m_forwardedButtons;
+    Qt::MouseButton m_pendingPasteButton = Qt::NoButton; // right/middle press waiting for its release to paste
     QSet<int> m_appShortcuts;
     bool m_focused = false;
     std::vector<FindMatch> m_findMatches; // sorted by (line, col)
