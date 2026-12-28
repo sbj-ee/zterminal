@@ -617,14 +617,20 @@ separately, only after review ([docs/RELEASING.md](docs/RELEASING.md)).
 Dependabot's pull requests are exempt: they update only the pinned GitHub
 Actions and never bump the version.
 
+**Docs-only pull requests do not need a version bump.** A docs-only PR changes
+only Markdown files (`*.md`) outside `.github/`, or Markdown and images
+(`.png`, `.jpg`, `.jpeg`, `.gif`, `.svg`, `.webp`) under `docs/`. Code or workflow
+changes still require a version bump, including when the same PR also changes
+documentation.
+
 CI checks this on every pull request: the job **Version increase**
 (`scripts/check-version-increase.sh`) fails unless the PR's
 `project(zterminal VERSION …)` is greater than the base branch's. It is
-skipped for Dependabot PRs and for pushes to `main`, and it is not a required
-status check.
+skipped for Dependabot PRs and for pushes to `main`, and it passes for
+docs-only PRs. It is not a required status check.
 
 The version itself is defined **only** by `project(zterminal VERSION x.y.z)` in
-`CMakeLists.txt`. The same PR also updates the top `CHANGELOG.md` heading
+`CMakeLists.txt`. A PR that bumps the version also updates the top `CHANGELOG.md` heading
 (`## x.y.z — YYYY-MM-DD`, dated when the PR is opened and updated if it merges
 on a later day), the version in this README's header and its title example
 (`zterminal x.y.z — <session>`); CI's **Version consistency** job
