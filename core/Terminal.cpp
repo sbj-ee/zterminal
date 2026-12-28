@@ -314,9 +314,9 @@ QRgb Terminal::resolve(const VTermColor &c, bool isFg) const
     return qRgb(c.rgb.red, c.rgb.green, c.rgb.blue);
 }
 
-Cell Terminal::convert(const VTermScreenCell &c) const
+void Terminal::convert(const VTermScreenCell &c, Cell &out) const
 {
-    Cell out;
+    out.text.clear();
     if (c.chars[0] == kWideGap) {
         out.width = 0;
     } else {
@@ -354,31 +354,54 @@ Cell Terminal::convert(const VTermScreenCell &c) const
     if (out.dim) {
         out.fg = contrast::dim(out.fg, out.bg);
     }
+}
+
+Cell Terminal::convert(const VTermScreenCell &c) const
+{
+    Cell out;
+    convert(c, out);
     return out;
 }
 
 Cell Terminal::cell(int absLine, int col) const
 {
+    Cell out;
+    cell(absLine, col, out);
+    return out;
+}
+
+void Terminal::cell(int absLine, int col, Cell &out) const
+{
+    const auto blank = [this, &out]() {
+        out.text.clear(); // keeps the buffer's allocation
+        out.width = 1;
+        out.defaultBg = true;
+        out.bold = false;
+        out.dim = false;
+        out.italic = false;
+        out.underline = false;
+        out.strike = false;
+        out.conceal = false;
+        out.fg = m_scheme.foreground;
+        out.bg = m_scheme.background;
+    };
     const int sb = scrollbackLines();
     if (absLine < 0 || absLine >= totalLines() || col < 0 || col >= m_cols) {
-        Cell blank;
-        blank.fg = m_scheme.foreground;
-        blank.bg = m_scheme.background;
-        return blank;
+        blank();
+        return;
     }
     if (absLine < sb) {
         if (const VTermScreenCell *hc = historyCell(absLine, col)) {
-            return convert(*hc);
+            convert(*hc, out);
+            return;
         }
-        Cell blank;
-        blank.fg = m_scheme.foreground;
-        blank.bg = m_scheme.background;
-        return blank;
+        blank();
+        return;
     }
     VTermScreenCell c;
     std::memset(&c, 0, sizeof c);
     vterm_screen_get_cell(m_screen, VTermPos{absLine - sb, col}, &c);
-    return convert(c);
+    convert(c, out);
 }
 
 QString Terminal::lineText(int absLine, int startCol, int endCol, bool keepPrintedSpaces) const

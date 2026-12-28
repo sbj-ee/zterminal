@@ -13,6 +13,7 @@
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QImage>
 #include <QPainter>
 #include <QScrollBar>
 #include <QStyleHints>
@@ -193,6 +194,7 @@ void TerminalView::setTerminalFont(const QFont &font)
     m_fontBoldItalic = m_fontBold;
     m_fontBoldItalic.setItalic(true);
     updateMetrics();
+    updateRunBatching();
     updateGrid();
     viewport()->update();
 }
@@ -413,6 +415,97 @@ void TerminalView::restartBlink()
     m_blinkTimer.start();
 }
 
+const QFont &TerminalView::fontFor(int style) const
+{
+    switch (style & 3) {
+    case 1:
+        return m_fontBold;
+    case 2:
+        return m_fontItalic;
+    case 3:
+        return m_fontBoldItalic;
+    default:
+        return m_font;
+    }
+}
+
+namespace {
+
+// Printable ASCII except the space (spaces are never drawn).
+QString asciiProbeText()
+{
+    QString s;
+    for (char16_t ch = 0x21; ch <= 0x7e; ++ch) {
+        s += QChar(ch);
+    }
+    return s;
+}
+
+} // namespace
+
+// Draws `text` one cell at a time on the grid, as the cell-by-cell renderer does.
+bool TerminalView::asciiRunMatchesCells(int style) const
+{
+    const QFont &font = fontFor(style);
+    const QFontMetricsF fm(font);
+    // Every printable ASCII character, and the space, must advance exactly one
+    // cell; otherwise a joined run drifts off the grid.
+    if (std::abs(fm.horizontalAdvance(QLatin1Char('M')) - m_cellW) > 1e-6) {
+        return false;
+    }
+    for (char16_t ch = 0x20; ch <= 0x7e; ++ch) {
+        if (std::abs(fm.horizontalAdvance(QChar(ch)) - m_cellW) > 1e-6) {
+            return false;
+        }
+    }
+    // Ligatures or contextual alternates (Fira Code, JetBrains Mono, ...) change
+    // neighbouring characters when they are drawn together. Compare a joined
+    // rendering of all printable ASCII, in order and shuffled so that every
+    // character gets different neighbours, with the cell-by-cell rendering.
+    const QString ordered = asciiProbeText();
+    QString shuffled = ordered;
+    for (qsizetype i = shuffled.size() - 1; i > 0; --i) {
+        std::swap(shuffled[i], shuffled[(i * 31 + 7) % (i + 1)]);
+    }
+    QString reversed = ordered;
+    std::reverse(reversed.begin(), reversed.end());
+    const int n = int(ordered.size());
+    const int w = (n + 2) * m_cellW;
+    const int h = 3 * m_cellH + 2 * m_ascent;
+    QImage cells(w, h, QImage::Format_ARGB32_Premultiplied);
+    QImage runs(w, h, QImage::Format_ARGB32_Premultiplied);
+    cells.fill(Qt::black);
+    runs.fill(Qt::black);
+    const QString probes[3] = {ordered, shuffled, reversed};
+    {
+        QPainter p(&cells);
+        p.setFont(font);
+        p.setPen(Qt::white);
+        for (int k = 0; k < 3; ++k) {
+            const int y = m_ascent + k * m_cellH;
+            for (int i = 0; i < n; ++i) {
+                p.drawText(m_cellW + i * m_cellW, y, probes[k].mid(i, 1));
+            }
+        }
+    }
+    {
+        QPainter p(&runs);
+        p.setFont(font);
+        p.setPen(Qt::white);
+        for (int k = 0; k < 3; ++k) {
+            p.drawText(m_cellW, m_ascent + k * m_cellH, probes[k]);
+        }
+    }
+    return cells == runs;
+}
+
+void TerminalView::updateRunBatching()
+{
+    for (int style = 0; style < 4; ++style) {
+        m_batchAscii[style] = asciiRunMatchesCells(style);
+    }
+}
+
 void TerminalView::paintEvent(QPaintEvent *e)
 {
     QPainter p(viewport());
@@ -426,10 +519,26 @@ void TerminalView::paintEvent(QPaintEvent *e)
     const int paintFrom = std::clamp((dirty.top() - kMargin) / m_cellH, 0, rows);
     const int paintTo = std::clamp((dirty.bottom() - kMargin) / m_cellH + 1, paintFrom, rows);
     const int cols = m_term->cols();
+    // Only the columns the update touches, plus one cell on each side: some
+    // glyphs (box drawing, italics) paint a pixel or two past their own cell.
+    // A double-width character whose right half is the first column reached is
+    // included as well; otherwise filling the dirty rect would erase that half.
+    const int paintColFrom = std::clamp((dirty.left() - kMargin) / m_cellW - 1, 0, cols);
+    const int paintColTo = std::clamp((dirty.right() - kMargin) / m_cellW + 2, paintColFrom, cols);
     const QPoint cur = m_term->cursorPos();
     const int cursorLine = m_term->scrollbackLines() + cur.y();
     // Blinking: drawn in the "on" half only. The hollow unfocused cursor never blinks.
     const bool cursorShown = m_term->cursorVisible() && (m_blinkOn || !m_focused);
+
+    std::vector<PaintedCell> &painted = m_paintedBuf;
+    QString runText;
+    int curStyle = -1; // style of the font currently set on the painter
+    const auto useStyle = [&](int style) {
+        if (style != curStyle) {
+            p.setFont(fontFor(style));
+            curStyle = style;
+        }
+    };
 
     // Find matches on the visible lines: binary search to the first one.
     auto matchIt = std::lower_bound(m_findMatches.begin(), m_findMatches.end(), first + paintFrom,
@@ -442,55 +551,132 @@ void TerminalView::paintEvent(QPaintEvent *e)
             ++matchIt;
         }
         const auto rowEnd = matchIt;
-        for (int col = 0; col < cols; ++col) {
-            const Cell c = m_term->cell(line, col);
+
+        int colFrom = paintColFrom;
+        if (colFrom > 0 && colFrom < cols) {
+            m_term->cell(line, colFrom, m_probe);
+            if (m_probe.width == 0) {
+                --colFrom; // right half of a wide character: start at its left half
+            }
+        }
+
+        // Read the row's cells into the scratch buffer (text allocations reused).
+        std::size_t count = 0;
+        painted.clear();
+        for (int col = colFrom; col < paintColTo; ++col) {
+            if (count == m_rowBuf.size()) {
+                m_rowBuf.emplace_back();
+            }
+            Cell &c = m_rowBuf[count];
+            m_term->cell(line, col, c);
             if (c.width == 0) {
                 continue;
             }
-            const int x = kMargin + col * m_cellW;
-            const int w = m_cellW * std::max(1, c.width);
+            PaintedCell pc;
+            pc.col = col;
             const bool selected = m_selection.contains(line, col);
             const bool isCursor = cursorShown && line == cursorLine && col == cur.x()
                 && m_focused && m_term->cursorShape() == VTERM_PROP_CURSORSHAPE_BLOCK;
-            QRgb fg = c.fg;
-            QRgb bg = c.bg;
-            bool fillBg = !c.defaultBg;
+            pc.fg = c.fg;
+            pc.bg = c.bg;
+            pc.fillBg = !c.defaultBg;
             for (auto it = rowBegin; it != rowEnd; ++it) {
                 if (col >= it->col && col < it->col + it->cols) {
                     const bool current = isCurrentFindSegment(int(it - m_findMatches.begin()));
-                    fg = kFindForeground;
-                    bg = current ? kFindCurrentBackground : kFindMatchBackground;
-                    fillBg = true;
+                    pc.fg = kFindForeground;
+                    pc.bg = current ? kFindCurrentBackground : kFindMatchBackground;
+                    pc.fillBg = true;
                     if (current) {
                         break;
                     }
                 }
             }
             if (selected) {
-                fg = scheme.selectionForeground;
-                bg = scheme.selectionBackground;
-                fillBg = true;
+                pc.fg = scheme.selectionForeground;
+                pc.bg = scheme.selectionBackground;
+                pc.fillBg = true;
             }
             if (isCursor) {
-                fg = scheme.background;
-                bg = scheme.cursor;
-                fillBg = true;
+                pc.fg = scheme.background;
+                pc.bg = scheme.cursor;
+                pc.fillBg = true;
             }
-            if (fillBg) {
-                p.fillRect(x, y, w, m_cellH, QColor(bg));
+            painted.push_back(pc);
+            ++count;
+        }
+
+        // Painted left to right, each cell's background before its glyph and
+        // decorations, as when drawing cell by cell: a glyph may spill into the
+        // next cell, and that cell's background is painted after it. Backgrounds
+        // of neighbouring cells with the same colour are filled together when
+        // doing so paints the same pixels: the cell before the next one draws no
+        // glyph, so nothing can spill into the next cell.
+        const auto drawsGlyph = [](const Cell &c) {
+            return !c.text.isEmpty() && !c.conceal && c.text != QLatin1String(" ");
+        };
+        const auto styleOf = [](const Cell &c) { return (c.bold ? 1 : 0) | (c.italic ? 2 : 0); };
+        std::size_t bgFilledUntil = 0; // cells [0, bgFilledUntil) already have their background
+        for (std::size_t i = 0; i < count; ++i) {
+            const PaintedCell &pc = painted[i];
+            const Cell &c = m_rowBuf[i];
+            const int x = kMargin + pc.col * m_cellW;
+            const int w = m_cellW * std::max(1, c.width);
+            const int style = styleOf(c);
+            if (pc.fillBg && i >= bgFilledUntil) {
+                std::size_t j = i;
+                while (j + 1 < count) {
+                    const PaintedCell &q = painted[j + 1];
+                    if (!q.fillBg || q.bg != pc.bg
+                        || painted[j].col + std::max(1, m_rowBuf[j].width) != q.col
+                        || drawsGlyph(m_rowBuf[j])) {
+                        break;
+                    }
+                    ++j;
+                }
+                const PaintedCell &last = painted[j];
+                const int endCol = last.col + std::max(1, m_rowBuf[j].width);
+                p.fillRect(x, y, (endCol - pc.col) * m_cellW, m_cellH, QColor(pc.bg));
+                bgFilledUntil = j + 1;
             }
-            if (!c.text.isEmpty() && !c.conceal && c.text != QLatin1String(" ")) {
-                p.setFont(c.bold ? (c.italic ? m_fontBoldItalic : m_fontBold)
-                                 : (c.italic ? m_fontItalic : m_font));
-                p.setPen(QColor(fg));
+            if (drawsGlyph(c)) {
+                std::size_t j = i;
+                const bool ascii = c.width == 1 && !c.underline && !c.strike && m_batchAscii[style]
+                    && c.text.size() == 1 && c.text[0].unicode() >= 0x21 && c.text[0].unicode() <= 0x7e;
+                if (ascii) {
+                    runText.truncate(0);
+                    runText += c.text;
+                    while (j + 1 < count) {
+                        const Cell &d = m_rowBuf[j + 1];
+                        const PaintedCell &q = painted[j + 1];
+                        if (q.col != painted[j].col + 1 || d.width != 1 || q.fg != pc.fg || d.underline || d.strike
+                            || styleOf(d) != style || d.text.size() != 1 || d.conceal
+                            || d.text[0].unicode() < 0x21 || d.text[0].unicode() > 0x7e) {
+                            break;
+                        }
+                        // The next cell's background must already be painted: it
+                        // is either the default (never filled) or filled above.
+                        if (q.fillBg && j + 1 >= bgFilledUntil) {
+                            break;
+                        }
+                        runText += d.text;
+                        ++j;
+                    }
+                }
+                p.setPen(QColor(pc.fg));
+                useStyle(style);
+                if (ascii && j > i) {
+                    p.drawText(x, y + m_ascent, runText);
+                    i = j;
+                    continue; // no underline or strike-through inside an ASCII run
+                }
                 p.drawText(x, y + m_ascent, c.text);
             }
             if (c.underline) {
-                p.setPen(QColor(fg));
+                p.setPen(QColor(pc.fg));
                 p.drawLine(x, y + m_ascent + 2, x + w - 1, y + m_ascent + 2);
             }
             if (c.strike) {
-                p.setPen(QColor(fg));
+                p.setPen(QColor(pc.fg));
                 p.drawLine(x, y + m_cellH / 2, x + w - 1, y + m_cellH / 2);
             }
         }

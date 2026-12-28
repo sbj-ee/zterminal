@@ -8,6 +8,11 @@ add_library(zterminal_ui STATIC
   ThemeEditorDialog.cpp ThemeEditorDialog.hpp
   AppSettings.cpp AppSettings.hpp
   SessionDialog.cpp SessionDialog.hpp
+  SessionDialogFields.hpp
+  SessionTreeWidget.cpp SessionTreeWidget.hpp
+  SshSettingsWidget.cpp SshSettingsWidget.hpp
+  SerialSettingsWidget.cpp SerialSettingsWidget.hpp
+  AppearanceSettingsWidget.cpp AppearanceSettingsWidget.hpp
   SessionTreeModel.cpp SessionTreeModel.hpp
   QuickConnectDialog.cpp QuickConnectDialog.hpp
   VaultManager.cpp VaultManager.hpp

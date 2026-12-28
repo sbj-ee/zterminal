@@ -5,6 +5,7 @@
 #include "PasteGuard.hpp"
 #include "Pty.hpp"
 #include "Terminal.hpp"
+#include "TerminalSearch.hpp"
 #include "TerminalView.hpp"
 #include "WindowTitle.hpp"
 
@@ -742,6 +743,183 @@ private slots:
         QCOMPARE(r1.top() - r0.top(), 2 * c.height());
         QCOMPARE(r1.left() - r0.left(), 3 * c.width());
     }
+
+    // Painting: partial repaints (only the dirty columns are redrawn, plus the
+    // neighbours a glyph may spill into) must leave the viewport exactly as a
+    // full repaint does, also when the dirty rect starts on the right half of a
+    // double-width character or beside box-drawing lines.
+    static QImage viewportImage(TerminalView &v)
+    {
+        return v.viewport()->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+    }
+
+    static qint64 imageDiff(const QImage &a, const QImage &b)
+    {
+        if (a.size() != b.size()) {
+            return -1;
+        }
+        qint64 d = 0;
+        for (int y = 0; y < a.height(); ++y) {
+            for (int x = 0; x < a.width(); ++x) {
+                d += a.pixel(x, y) != b.pixel(x, y) ? 1 : 0;
+            }
+        }
+        return d;
+    }
+
+    static QByteArray paintSample()
+    {
+        QByteArray s = "\x1b[?25l";
+        s += "ab\xe7\x95\x8c\xe7\x95\x8c cd\xe2\x94\x8c\xe2\x94\x80\xe2\x94\xac\xe2\x94\x80\xe2\x94\x90 "
+             "\x1b[44m\xe7\x95\x8cxy\x1b[0m \x1b[1mBold\x1b[0m \x1b[3;4mital\x1b[0m\r\n";
+        s += "\x1b[4m\xe7\x95\x8c\xe7\x95\x8c\x1b[0m \x1b[31m\xe2\x94\xbc\xe2\x94\x80\xe2\x94\x82\x1b[0m \xe6\x96\x87\xe5\xad\x97 "
+             "\x1b[9mstrike\x1b[0m \x1b[7mrev\x1b[0m end\r\n";
+        s += "\x1b[7m\xe7\x95\x8c" "A\xe7\x95\x8c\x1b[0m 0123456789 != => fi \xe2\x96\x88\xe2\x96\x88\xe2\x96\x91\r\n";
+        s += "e\xcc\x81 combining \xd0\x96\xce\xa9\r\n";
+        return s;
+    }
+
+    void partialRepaintsMatchFullRepaint()
+    {
+        const QByteArray sample = paintSample();
+        const QByteArray change = QByteArray("\x1b[1;1H\xe7\x95\x8c\xe7\x95\x8c\x1b[44mZZ\x1b[0m\xe7\x95\x8cq\x1b[4m\xe2\x94\x80\x1b[0m")
+            + "\x1b[2;2H\xe6\x96\x87\x1b[41m\xe7\x95\x8c\x1b[0m\x1b[3;4H\xe2\x94\x80\xe2\x94\x80";
+        for (const char *fam : {"Monospace", "DejaVu Sans Mono", "Fira Code"}) {
+            for (int ps : {8, 11, 14}) {
+                Terminal t1(8, 30);
+                Terminal t2(8, 30);
+                TerminalView v1(&t1);
+                TerminalView v2(&t2);
+                for (TerminalView *v : {&v1, &v2}) {
+                    QFont f(QString::fromLatin1(fam));
+                    f.setStyleHint(QFont::TypeWriter);
+                    f.setPointSize(ps);
+                    v->setTerminalFont(f);
+                    v->resize(v->sizeHint());
+                    v->show();
+                }
+                t1.feed(sample);
+                t2.feed(sample);
+                QCOMPARE(imageDiff(viewportImage(v1), viewportImage(v2)), 0);
+                t1.feed(change);
+                t2.feed(change);
+                const QImage full = viewportImage(v1); // v1 repaints everything
+                const QSize c = v2.cellSize();
+                // Repaint v2 piece by piece: every column, 1-3 cells wide, every row.
+                for (int row = 0; row < 5; ++row) {
+                    for (int col = 0; col < 20; ++col) {
+                        for (int w = 1; w <= 3; ++w) {
+                            v2.viewport()->repaint(QRect(2 + col * c.width(), 2 + row * c.height(), w * c.width(), c.height()));
+                        }
+                    }
+                }
+                // Rects that start and end in the middle of cells.
+                for (int row = 0; row < 5; ++row) {
+                    for (int px = 0; px < 20 * c.width(); px += std::max(1, c.width() / 2)) {
+                        v2.viewport()->repaint(QRect(2 + px + 1, 2 + row * c.height() + 1, c.width() + 2, c.height() - 1));
+                    }
+                }
+                const qint64 d = imageDiff(full, viewportImage(v2));
+                QVERIFY2(d == 0, qPrintable(QStringLiteral("%1 %2 pt: %3 pixels differ after partial repaints")
+                                               .arg(QString::fromLatin1(fam))
+                                               .arg(ps)
+                                               .arg(d)));
+            }
+        }
+    }
+
+    void partialRepaintRedrawsWideCharFromItsLeftHalf()
+    {
+        // "a" then a wide character in columns 1-2. Repaint only column 2 (its
+        // right half): the half must be drawn again, not left as background.
+        Terminal t1(4, 20);
+        Terminal t2(4, 20);
+        TerminalView v1(&t1);
+        TerminalView v2(&t2);
+        for (TerminalView *v : {&v1, &v2}) {
+            v->resize(v->sizeHint());
+            v->show();
+        }
+        const QByteArray s = QByteArray("\x1b[?25l\x1b[44ma\xe7\x95\x8c\x1b[0m");
+        t1.feed(s);
+        t2.feed(s);
+        const QImage full = viewportImage(v1);
+        const QSize c = v2.cellSize();
+        // Simulate stale content in the right half, then repaint just that cell.
+        v2.viewport()->repaint(QRect(2 + 2 * c.width(), 2, c.width(), c.height()));
+        QCOMPARE(imageDiff(full, viewportImage(v2)), 0);
+        // The right half of the wide character on blue is not plain blue.
+        const QImage img = viewportImage(v2);
+        bool ink = false;
+        const QRgb bg = img.pixel(2 + 2 * c.width() + c.width() - 1, 2 + c.height() - 1);
+        for (int y = 2; y < 2 + c.height(); ++y) {
+            for (int x = 2 + 2 * c.width(); x < 2 + 3 * c.width(); ++x) {
+                ink = ink || img.pixel(x, y) != bg;
+            }
+        }
+        QVERIFY(ink);
+    }
+
+    // Styled runs: bold/italic/underline/strike, colours, selection and Find
+    // highlights. Checked against pixels computed from the cell attributes, and
+    // partial repaints of single cells must reproduce the full rendering.
+    void styledRunsSelectionAndFindHighlights()
+    {
+        Terminal term(6, 40);
+        TerminalView view(&term);
+        view.resize(view.sizeHint());
+        view.show();
+        term.feed("\x1b[?25l");
+        term.feed("plain \x1b[1mbold\x1b[0m \x1b[3mitalic\x1b[0m \x1b[4munder\x1b[0m \x1b[9mstrike\x1b[0m\r\n");
+        term.feed("\x1b[31mred\x1b[0m \x1b[42mgreenbg\x1b[0m \x1b[7mreverse\x1b[0m find find\r\n");
+        term.feed("\xe7\x95\x8c\xe7\x95\x8cwide \x1b[1;4;34mbu\x1b[0m text\r\n");
+        const QSize c = view.cellSize();
+        const auto bgOf = [&](const QImage &img, int row, int col) {
+            // Bottom-right corner pixel of the cell: inside the background.
+            return img.pixel(2 + (col + 1) * c.width() - 1, 2 + (row + 1) * c.height() - 1) | 0xff000000u;
+        };
+        QImage img = viewportImage(view);
+        const QRgb def = term.colorScheme().background | 0xff000000u;
+        QCOMPARE(bgOf(img, 0, 0), def);
+        QCOMPARE(bgOf(img, 1, 4), qRgb(0, 205, 0) | 0xff000000u); // green bg of "greenbg" (palette 2)
+        QCOMPARE(bgOf(img, 1, 5), qRgb(0, 205, 0) | 0xff000000u);
+        QVERIFY(bgOf(img, 1, 3) != bgOf(img, 1, 4));
+        // Reverse video: the cell background becomes the foreground colour.
+        QVERIFY(bgOf(img, 1, 13) != def);
+
+        // Selection over part of row 0.
+        view.selectAll();
+        img = viewportImage(view);
+        const QRgb sel = term.colorScheme().selectionBackground | 0xff000000u;
+        QCOMPARE(bgOf(img, 0, 2), sel);
+        QCOMPARE(bgOf(img, 2, 6), sel);
+        view.clearSelection();
+        img = viewportImage(view);
+        QCOMPARE(bgOf(img, 0, 2), def);
+
+        // Find highlights.
+        const std::vector<FindMatch> matches = TerminalSearch::findAll(term, QStringLiteral("find"), {});
+        QCOMPARE(matches.size(), std::size_t(2));
+        view.setFindMatches(matches, 1);
+        img = viewportImage(view);
+        const FindMatch &m0 = matches[0];
+        const FindMatch &m1 = matches[1];
+        QCOMPARE(bgOf(img, m0.line, m0.col), TerminalView::kFindMatchBackground);
+        QCOMPARE(bgOf(img, m1.line, m1.col + 1), TerminalView::kFindCurrentBackground);
+
+        // Repaint each cell alone and compare with the full rendering.
+        const QImage full = viewportImage(view);
+        for (int row = 0; row < 4; ++row) {
+            for (int col = 0; col < term.cols(); ++col) {
+                view.viewport()->repaint(QRect(2 + col * c.width(), 2 + row * c.height(), c.width(), c.height()));
+            }
+        }
+        QCOMPARE(imageDiff(full, viewportImage(view)), 0);
+        view.clearFindMatches();
+        const QImage cleared = viewportImage(view);
+        QCOMPARE(bgOf(cleared, m0.line, m0.col), def);
+    }
+
 };
 
 QTEST_MAIN(TstView)

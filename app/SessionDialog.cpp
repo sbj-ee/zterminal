@@ -1,5 +1,12 @@
 #include "SessionDialog.hpp"
 
+#include "SessionDialogFields.hpp"
+
+#include "AppearanceSettingsWidget.hpp"
+#include "SerialSettingsWidget.hpp"
+#include "SessionTreeWidget.hpp"
+#include "SshSettingsWidget.hpp"
+
 #include "GroupStore.hpp"
 
 #include "SessionExport.hpp"
@@ -49,28 +56,8 @@
 
 namespace zterminal {
 
-namespace {
-QLineEdit *lineEdit(const char *name, const QString &placeholder)
-{
-    auto *e = new QLineEdit;
-    e->setObjectName(QString::fromLatin1(name));
-    e->setPlaceholderText(placeholder);
-    return e;
-}
+using sessiondialog::lineEdit;
 
-QLineEdit *secretEdit(const char *name)
-{
-    QLineEdit *e = lineEdit(name, QStringLiteral("(unchanged)"));
-    e->setEchoMode(QLineEdit::Password);
-    e->setContextMenuPolicy(Qt::NoContextMenu);
-    e->setDragEnabled(false);
-    // Keep input methods from learning/suggesting it (Password echo sets these too; be explicit).
-    e->setInputMethodHints(e->inputMethodHints() | Qt::ImhSensitiveData | Qt::ImhNoPredictiveText | Qt::ImhHiddenText);
-    e->setToolTip(QStringLiteral("Saved to the encrypted vault when you press Save, never to the session file. "
-                                 "Leave empty to keep the stored one."));
-    return e;
-}
-} // namespace
 
 SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &initial, QWidget *parent)
     : QDialog(parent)
@@ -82,74 +69,19 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
     setObjectName(QStringLiteral("sessionDialog"));
 
     // Left: saved sessions.
-    auto *savedBox = new QGroupBox(QStringLiteral("Saved Sessions"));
-    auto *savedLayout = new QVBoxLayout(savedBox);
-    m_name = lineEdit("name", QStringLiteral("Session name"));
-    savedLayout->addWidget(m_name);
-    auto *filterRow = new QHBoxLayout;
-    m_filter = lineEdit("sessionFilter", QStringLiteral("Filter by name, host, folder, or tag\u2026"));
-    m_filter->setClearButtonEnabled(true);
-    m_expandAll = new QPushButton(QStringLiteral("+"));
-    m_expandAll->setObjectName(QStringLiteral("expandAll"));
-    m_expandAll->setToolTip(QStringLiteral("Expand all folders"));
-    m_expandAll->setAutoDefault(false);
-    m_expandAll->setFixedWidth(28);
-    m_collapseAll = new QPushButton(QStringLiteral("\u2212"));
-    m_collapseAll->setObjectName(QStringLiteral("collapseAll"));
-    m_collapseAll->setToolTip(QStringLiteral("Collapse all folders"));
-    m_collapseAll->setAutoDefault(false);
-    m_collapseAll->setFixedWidth(28);
-    filterRow->addWidget(m_filter, 1);
-    filterRow->addWidget(m_expandAll);
-    filterRow->addWidget(m_collapseAll);
-    savedLayout->addLayout(filterRow);
-
-    m_model = new SessionTreeModel(this);
-    m_proxy = new SessionFilterProxyModel(this);
-    m_proxy->setSourceModel(m_model);
-    m_tree = new QTreeView;
-    m_tree->setObjectName(QStringLiteral("sessionList"));
-    m_tree->setModel(m_proxy);
-    m_tree->setHeaderHidden(true);
-    m_tree->setUniformRowHeights(true);
-    m_tree->setMinimumWidth(230);
-    m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    m_tree->setDragEnabled(true);
-    m_tree->setAcceptDrops(true);
-    m_tree->setDropIndicatorShown(true);
-    m_tree->setDragDropMode(QAbstractItemView::InternalMove);
-    m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
-    savedLayout->addWidget(m_tree, 1);
-    auto *savedButtons = new QHBoxLayout;
-    m_load = new QPushButton(QStringLiteral("&Load"));
-    m_save = new QPushButton(QStringLiteral("&Save"));
-    m_delete = new QPushButton(QStringLiteral("&Delete"));
-    m_load->setObjectName(QStringLiteral("load"));
-    m_save->setObjectName(QStringLiteral("save"));
-    m_delete->setObjectName(QStringLiteral("delete"));
-    for (QPushButton *b : {m_load, m_save, m_delete}) {
-        b->setAutoDefault(false);
-        savedButtons->addWidget(b);
-    }
-    savedLayout->addLayout(savedButtons);
-    auto *ioButtons = new QHBoxLayout;
-    m_export = new QPushButton(QStringLiteral("&Export\u2026"));
-    m_import = new QPushButton(QStringLiteral("&Import\u2026"));
-    m_export->setObjectName(QStringLiteral("exportSessions"));
-    m_import->setObjectName(QStringLiteral("importSessions"));
-    m_export->setToolTip(QStringLiteral("Save all sessions to a JSON file (passwords are never exported)"));
-    m_import->setToolTip(QStringLiteral("Merge sessions from an exported JSON file, after reviewing them "
-                                        "(no passwords; \"Use stored password\" is switched off on imported sessions)"));
-    for (QPushButton *b : {m_export, m_import}) {
-        b->setAutoDefault(false);
-        ioButtons->addWidget(b);
-    }
-    ioButtons->addStretch(1);
-    savedLayout->addLayout(ioButtons);
-    auto *where = new QLabel(QStringLiteral("<small>Stored in %1 (no passwords; stored passwords live only in the encrypted vault)</small>")
-                                 .arg(QDir::toNativeSeparators(m_store.directory()).replace(QDir::homePath(), QStringLiteral("~"))));
-    where->setWordWrap(true);
-    savedLayout->addWidget(where);
+    auto *savedBox = new SessionTreeWidget(m_store.directory());
+    m_name = savedBox->m_name;
+    m_filter = savedBox->m_filter;
+    m_expandAll = savedBox->m_expandAll;
+    m_collapseAll = savedBox->m_collapseAll;
+    m_model = savedBox->m_model;
+    m_proxy = savedBox->m_proxy;
+    m_tree = savedBox->m_tree;
+    m_load = savedBox->m_load;
+    m_save = savedBox->m_save;
+    m_delete = savedBox->m_delete;
+    m_export = savedBox->m_export;
+    m_import = savedBox->m_import;
 
     // Right: connection.
     auto *connBox = new QGroupBox(QStringLiteral("Connection"));
@@ -190,210 +122,47 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
     typeForm->addRow(m_clipboardWrite);
     connLayout->addLayout(typeForm);
 
-    m_sshBox = new QGroupBox(QStringLiteral("SSH (runs the system ssh)"));
-    m_sshBox->setObjectName(QStringLiteral("sshGroup"));
-    auto *sshForm = new QFormLayout(m_sshBox);
-    m_host = lineEdit("host", QStringLiteral("host name or address"));
-    sshForm->addRow(QStringLiteral("Host:"), m_host);
-    m_user = lineEdit("user", QStringLiteral("(ssh default)"));
-    sshForm->addRow(QStringLiteral("User:"), m_user);
-    m_port = new QSpinBox;
-    m_port->setObjectName(QStringLiteral("port"));
-    m_port->setRange(1, 65535);
-    m_port->setValue(22);
-    sshForm->addRow(QStringLiteral("Port:"), m_port);
-    auto *keyRow = new QHBoxLayout;
-    m_key = lineEdit("keyFile", QStringLiteral("(agent / ssh config)"));
-    auto *browse = new QPushButton(QStringLiteral("Browse\u2026"));
-    browse->setAutoDefault(false);
-    connect(browse, &QPushButton::clicked, this, [this]() {
-        const QString f = QFileDialog::getOpenFileName(this, QStringLiteral("Private key"), QDir::homePath() + QStringLiteral("/.ssh"));
-        if (!f.isEmpty()) {
-            m_key->setText(f);
-        }
-    });
-    keyRow->addWidget(m_key);
-    keyRow->addWidget(browse);
-    sshForm->addRow(QStringLiteral("Key file:"), keyRow);
-    m_jump = lineEdit("jumpHost", QStringLiteral("[user@]host[:port] (ssh -J)"));
-    sshForm->addRow(QStringLiteral("Jump host:"), m_jump);
-    m_extra = lineEdit("extraArgs", QStringLiteral("e.g. -4 -o Compression=yes"));
-    m_extra->setToolTip(QStringLiteral("ssh options only. Split like a command line (use double quotes for spaces); "
-                                       "never passed to a shell."));
-    sshForm->addRow(QStringLiteral("Extra options:"), m_extra);
-    auto *keepRow = new QHBoxLayout;
-    m_keepInterval = new QSpinBox;
-    m_keepInterval->setObjectName(QStringLiteral("keepaliveInterval"));
-    m_keepInterval->setRange(0, 3600);
-    m_keepInterval->setSuffix(QStringLiteral(" s"));
-    m_keepInterval->setSpecialValueText(QStringLiteral("off"));
-    m_keepInterval->setValue(SessionConfig{}.keepaliveInterval);
-    m_keepInterval->setToolTip(QStringLiteral("ssh -o ServerAliveInterval: send a keepalive after this many idle seconds"));
-    m_keepCount = new QSpinBox;
-    m_keepCount->setObjectName(QStringLiteral("keepaliveCountMax"));
-    m_keepCount->setRange(1, 100);
-    m_keepCount->setPrefix(QStringLiteral("\u00d7 "));
-    m_keepCount->setValue(SessionConfig{}.keepaliveCountMax);
-    m_keepCount->setToolTip(QStringLiteral("ssh -o ServerAliveCountMax: give up (drop) after this many unanswered keepalives"));
-    keepRow->addWidget(m_keepInterval);
-    keepRow->addWidget(m_keepCount);
-    keepRow->addStretch(1);
-    sshForm->addRow(QStringLiteral("Keepalive:"), keepRow);
-    connect(m_keepInterval, &QSpinBox::valueChanged, this, [this](int v) { m_keepCount->setEnabled(v > 0); });
-    auto *profileRow = new QHBoxLayout;
-    m_credProfile = new QComboBox;
-    m_credProfile->setObjectName(QStringLiteral("credentialProfile"));
-    m_credProfile->setToolTip(QStringLiteral("Optional shared credential profile from the encrypted vault. "
-                                             "Rotating a profile's password updates every session that uses it."));
-    m_manageProfiles = new QPushButton(QStringLiteral("&Manage\u2026"));
-    m_manageProfiles->setObjectName(QStringLiteral("manageProfiles"));
-    m_manageProfiles->setAutoDefault(false);
-    profileRow->addWidget(m_credProfile, 1);
-    profileRow->addWidget(m_manageProfiles);
-    sshForm->addRow(QStringLiteral("Credential profile:"), profileRow);
-    m_profileStatus = new QLabel;
-    m_profileStatus->setObjectName(QStringLiteral("credentialProfileStatus"));
-    m_profileStatus->setWordWrap(true);
-    m_profileStatus->setStyleSheet(QStringLiteral("color: #c62828;"));
-    m_profileStatus->setVisible(false);
-    sshForm->addRow(QString(), m_profileStatus);
-
-    m_useStored = new QCheckBox(QStringLiteral("Use stored password"));
-    m_useStored->setObjectName(QStringLiteral("useStoredPassword"));
-    m_useStored->setToolTip(QStringLiteral("Answer ssh's first password prompt from the encrypted vault (via SSH_ASKPASS). "
-                                           "If it is rejected, ssh asks you in the terminal."));
-    sshForm->addRow(m_useStored);
-    m_sshPassword = secretEdit("sshPassword");
-    sshForm->addRow(QStringLiteral("Password:"), m_sshPassword);
-    // Read-only line edit: long commands scroll instead of being clipped.
-    m_preview = new QLineEdit;
-    m_preview->setObjectName(QStringLiteral("commandPreview"));
-    m_preview->setReadOnly(true);
-    m_preview->setFrame(false);
-    m_preview->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    m_preview->setToolTip(QStringLiteral("The exact argv zterminal runs (no shell is involved)"));
-    sshForm->addRow(QStringLiteral("Runs:"), m_preview);
+    auto *sshBox = new SshSettingsWidget;
+    m_sshBox = sshBox;
+    m_host = sshBox->m_host;
+    m_user = sshBox->m_user;
+    m_port = sshBox->m_port;
+    m_key = sshBox->m_key;
+    m_jump = sshBox->m_jump;
+    m_extra = sshBox->m_extra;
+    m_keepInterval = sshBox->m_keepInterval;
+    m_keepCount = sshBox->m_keepCount;
+    m_credProfile = sshBox->m_credProfile;
+    m_manageProfiles = sshBox->m_manageProfiles;
+    m_profileStatus = sshBox->m_profileStatus;
+    m_useStored = sshBox->m_useStored;
+    m_sshPassword = sshBox->m_sshPassword;
+    m_preview = sshBox->m_preview;
     connLayout->addWidget(m_sshBox);
 
-    m_serialBox = new QGroupBox(QStringLiteral("Serial"));
-    m_serialBox->setObjectName(QStringLiteral("serialGroup"));
-    auto *serForm = new QFormLayout(m_serialBox);
-    auto *devRow = new QHBoxLayout;
-    m_device = new QComboBox;
-    m_device->setObjectName(QStringLiteral("serialDevice"));
-    m_device->setEditable(true);
-    m_device->setInsertPolicy(QComboBox::NoInsert);
-    m_device->lineEdit()->setPlaceholderText(QStringLiteral("/dev/ttyUSB0"));
-    m_device->setMinimumContentsLength(16);
-    auto *rescan = new QPushButton(QStringLiteral("Rescan"));
-    rescan->setObjectName(QStringLiteral("rescanPorts"));
-    rescan->setAutoDefault(false);
-    connect(rescan, &QPushButton::clicked, this, &SessionDialog::refreshPorts);
-    devRow->addWidget(m_device, 1);
-    devRow->addWidget(rescan);
-    serForm->addRow(QStringLiteral("Device:"), devRow);
-    m_baud = new QComboBox;
-    m_baud->setObjectName(QStringLiteral("baudRate"));
-    m_baud->setEditable(true);
-    for (int b : {1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600}) {
-        m_baud->addItem(QString::number(b));
-    }
-    m_baud->setValidator(new QIntValidator(50, 4000000, m_baud));
-    auto *lineRow = new QHBoxLayout;
-    m_dataBits = new QComboBox;
-    m_dataBits->setObjectName(QStringLiteral("dataBits"));
-    for (int d : {8, 7, 6, 5}) {
-        m_dataBits->addItem(QString::number(d), d);
-    }
-    m_parity = new QComboBox;
-    m_parity->setObjectName(QStringLiteral("parity"));
-    for (const auto &[label, id] : {std::pair{"None", "none"}, {"Even", "even"}, {"Odd", "odd"}, {"Mark", "mark"}, {"Space", "space"}}) {
-        m_parity->addItem(QString::fromLatin1(label), QString::fromLatin1(id));
-    }
-    m_stopBits = new QComboBox;
-    m_stopBits->setObjectName(QStringLiteral("stopBits"));
-    m_stopBits->addItem(QStringLiteral("1"), 1);
-    m_stopBits->addItem(QStringLiteral("2"), 2);
-    lineRow->addWidget(m_baud, 2);
-    lineRow->addWidget(new QLabel(QStringLiteral("Data")));
-    lineRow->addWidget(m_dataBits);
-    lineRow->addWidget(new QLabel(QStringLiteral("Parity")));
-    lineRow->addWidget(m_parity);
-    lineRow->addWidget(new QLabel(QStringLiteral("Stop")));
-    lineRow->addWidget(m_stopBits);
-    serForm->addRow(QStringLiteral("Baud:"), lineRow);
-    m_flow = new QComboBox;
-    m_flow->setObjectName(QStringLiteral("flowControl"));
-    m_flow->addItem(QStringLiteral("None"), QStringLiteral("none"));
-    m_flow->addItem(QStringLiteral("RTS/CTS (hardware)"), QStringLiteral("rtscts"));
-    m_flow->addItem(QStringLiteral("XON/XOFF (software)"), QStringLiteral("xonxoff"));
-    serForm->addRow(QStringLiteral("Flow control:"), m_flow);
-    auto *keyRow2 = new QHBoxLayout;
-    m_enter = new QComboBox;
-    m_enter->setObjectName(QStringLiteral("enterSends"));
-    m_enter->addItem(QStringLiteral("CR"), QStringLiteral("cr"));
-    m_enter->addItem(QStringLiteral("CR+LF"), QStringLiteral("crlf"));
-    m_enter->addItem(QStringLiteral("LF"), QStringLiteral("lf"));
-    m_localEcho = new QCheckBox(QStringLiteral("Local echo"));
-    m_localEcho->setObjectName(QStringLiteral("localEcho"));
-    keyRow2->addWidget(m_enter);
-    keyRow2->addSpacing(12);
-    keyRow2->addWidget(m_localEcho);
-    keyRow2->addStretch(1);
-    serForm->addRow(QStringLiteral("Enter sends:"), keyRow2);
-    auto *paceRow = new QHBoxLayout;
-    m_charDelay = new QSpinBox;
-    m_charDelay->setObjectName(QStringLiteral("charDelayMs"));
-    m_charDelay->setRange(0, 1000);
-    m_charDelay->setSuffix(QStringLiteral(" ms/char"));
-    m_lineDelay = new QSpinBox;
-    m_lineDelay->setObjectName(QStringLiteral("lineDelayMs"));
-    m_lineDelay->setRange(0, 10000);
-    m_lineDelay->setSingleStep(50);
-    m_lineDelay->setSuffix(QStringLiteral(" ms/line"));
-    paceRow->addWidget(m_charDelay);
-    paceRow->addWidget(m_lineDelay);
-    serForm->addRow(QStringLiteral("Paste pacing:"), paceRow);
-    m_breakMs = new QSpinBox;
-    m_breakMs->setObjectName(QStringLiteral("breakMs"));
-    m_breakMs->setRange(10, 5000);
-    m_breakMs->setSingleStep(50);
-    m_breakMs->setSuffix(QStringLiteral(" ms"));
-    serForm->addRow(QStringLiteral("Send Break:"), m_breakMs);
-    m_loginUser = lineEdit("loginUser", QStringLiteral("(none)"));
-    m_loginUser->setToolTip(QStringLiteral("For Session > Send Stored Login"));
-    serForm->addRow(QStringLiteral("Login user:"), m_loginUser);
-    m_loginPassword = secretEdit("loginPassword");
-    serForm->addRow(QStringLiteral("Login password:"), m_loginPassword);
-    auto *paceNote = new QLabel(QStringLiteral(
-        "<small>Pacing slows pastes for consoles that drop characters (e.g. Cisco: 5 ms/char, 100 ms/line).</small>"));
-    serForm->addRow(paceNote);
+    auto *serialBox = new SerialSettingsWidget;
+    m_serialBox = serialBox;
+    m_device = serialBox->m_device;
+    m_baud = serialBox->m_baud;
+    m_dataBits = serialBox->m_dataBits;
+    m_parity = serialBox->m_parity;
+    m_stopBits = serialBox->m_stopBits;
+    m_flow = serialBox->m_flow;
+    m_enter = serialBox->m_enter;
+    m_localEcho = serialBox->m_localEcho;
+    m_charDelay = serialBox->m_charDelay;
+    m_lineDelay = serialBox->m_lineDelay;
+    m_breakMs = serialBox->m_breakMs;
+    m_loginUser = serialBox->m_loginUser;
+    m_loginPassword = serialBox->m_loginPassword;
     connLayout->addWidget(m_serialBox);
     refreshPorts();
 
-    auto *lookBox = new QGroupBox(QStringLiteral("Appearance for this session"));
-    auto *lookForm = new QFormLayout(lookBox);
-    m_overrideFont = new QCheckBox(QStringLiteral("Use a different font"));
-    m_overrideFont->setObjectName(QStringLiteral("overrideFont"));
-    lookForm->addRow(m_overrideFont);
-    m_font = new QFontComboBox;
-    m_font->setObjectName(QStringLiteral("fontFamily"));
-    m_font->setFontFilters(QFontComboBox::MonospacedFonts);
-    m_fontSize = new QSpinBox;
-    m_fontSize->setObjectName(QStringLiteral("fontSize"));
-    m_fontSize->setRange(0, 48);
-    m_fontSize->setSpecialValueText(QStringLiteral("Default"));
-    auto *fontRow = new QHBoxLayout;
-    fontRow->addWidget(m_font, 1);
-    fontRow->addWidget(m_fontSize);
-    lookForm->addRow(QStringLiteral("Font:"), fontRow);
-    m_scheme = new QComboBox;
-    m_scheme->setObjectName(QStringLiteral("colorScheme"));
-    m_scheme->addItem(QStringLiteral("Default (Preferences)"), QString());
-    for (const ColorScheme &cs : ColorScheme::all()) {
-        m_scheme->addItem(cs.name, cs.id);
-    }
-    lookForm->addRow(QStringLiteral("Color scheme:"), m_scheme);
+    auto *lookBox = new AppearanceSettingsWidget;
+    m_overrideFont = lookBox->m_overrideFont;
+    m_font = lookBox->m_font;
+    m_fontSize = lookBox->m_fontSize;
+    m_scheme = lookBox->m_scheme;
     connLayout->addWidget(lookBox);
     connLayout->addStretch(1);
 
@@ -892,10 +661,7 @@ void SessionDialog::setError(const QString &e)
 
 void SessionDialog::refreshPorts()
 {
-    const QString current = m_device->currentText();
-    m_device->clear();
-    m_device->addItems(SerialBackend::availablePorts());
-    m_device->setCurrentText(current);
+    static_cast<SerialSettingsWidget *>(m_serialBox)->refreshPorts();
 }
 
 bool SessionDialog::loadSelected()

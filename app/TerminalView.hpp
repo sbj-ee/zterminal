@@ -4,6 +4,7 @@
 
 #include "MouseSettings.hpp"
 #include "Selection.hpp"
+#include "Terminal.hpp"
 #include "TerminalSearch.hpp"
 
 #include <vector>
@@ -132,12 +133,31 @@ private:
     void restartBlink();      // cursor solid now, next toggle a full phase later
     QRect cursorCellRect() const; // viewport pixels of the cursor's single cell (empty if off-screen)
     void sendText(const QString &text, bool alt);
+    // Painting helpers. Style index: bold | italic << 1.
+    const QFont &fontFor(int style) const;
+    void updateRunBatching();
+    bool asciiRunMatchesCells(int style) const;
 
     Terminal *m_term;
     QFont m_font;
     QFont m_fontBold;
     QFont m_fontItalic;
     QFont m_fontBoldItalic;
+    // Per style: contiguous printable-ASCII runs may be drawn with one
+    // drawText() (checked once per font change). See updateRunBatching().
+    bool m_batchAscii[4] = {false, false, false, false};
+    // Row scratch buffer, kept across rows and paints so cell text reuses its
+    // allocations.
+    std::vector<Cell> m_rowBuf;
+    Cell m_probe;
+    // Per painted cell of the current row, after selection/find/cursor colours.
+    struct PaintedCell {
+        int col = 0;
+        QRgb fg = 0;
+        QRgb bg = 0;
+        bool fillBg = false;
+    };
+    std::vector<PaintedCell> m_paintedBuf;
     int m_cellW = 8;
     int m_cellH = 16;
     int m_ascent = 12;
