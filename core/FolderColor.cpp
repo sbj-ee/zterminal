@@ -9,6 +9,8 @@
 #include <QSettings>
 #include <QUrl>
 
+#include <algorithm>
+
 namespace zterminal {
 
 const QList<FolderColorOption> &folderColorPalette()
@@ -120,7 +122,58 @@ QString FolderColorStore::effectiveColorFor(const QString &folder) const
     return {};
 }
 
+QStringList FolderColorStore::explicitFolders() const
+{
+    QStringList out;
+    if (!QFileInfo::exists(m_path)) {
+        return out;
+    }
+    QSettings f(m_path, QSettings::IniFormat);
+    if (f.status() != QSettings::NoError) {
+        return out;
+    }
+    f.beginGroup(QStringLiteral("folders"));
+    for (const QString &raw : f.childKeys()) {
+        const QString folder = normalizeFolderPath(QUrl::fromPercentEncoding(raw.toLatin1()));
+        if (!folder.isEmpty() && !out.contains(folder)) {
+            out << folder;
+        }
+    }
+    f.endGroup();
+    std::sort(out.begin(), out.end(), [](const QString &a, const QString &b) {
+        const int c = QString::compare(a, b, Qt::CaseInsensitive);
+        return c != 0 ? c < 0 : a < b;
+    });
+    return out;
+}
+
+namespace {
+
+// Rewrites path when it is oldPrefix or oldPrefix/* under the new prefix; an
+// empty newPrefix drops it. Sets *changed when the path was affected.
+QString renamedPath(const QString &path, const QString &oldPrefix, const QString &newPrefix, bool *changed)
+{
+    if (path == oldPrefix) {
+        *changed = true;
+        return newPrefix;
+    }
+    const QString oldSlash = oldPrefix + QLatin1Char('/');
+    if (path.startsWith(oldSlash)) {
+        *changed = true;
+        const QString tail = path.mid(oldSlash.size());
+        return newPrefix.isEmpty() ? tail : (newPrefix + QLatin1Char('/') + tail);
+    }
+    return path;
+}
+
+} // namespace
+
 bool FolderColorStore::writeAll(const QMap<QString, QString> &map, QString *error) const
+{
+    return writeState(map, explicitFolders(), error);
+}
+
+bool FolderColorStore::writeState(const QMap<QString, QString> &map, const QStringList &folders, QString *error) const
 {
     const QFileInfo fi(m_path);
     if (!fi.dir().exists() && !QDir().mkpath(fi.dir().absolutePath())) {
@@ -136,6 +189,13 @@ bool FolderColorStore::writeAll(const QMap<QString, QString> &map, QString *erro
         for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
             if (!it.key().isEmpty() && !it.value().isEmpty()) {
                 f.setValue(QString::fromLatin1(QUrl::toPercentEncoding(it.key(), QByteArrayLiteral(" @+,=()"))), it.value());
+            }
+        }
+        f.endGroup();
+        f.beginGroup(QStringLiteral("folders"));
+        for (const QString &folder : folders) {
+            if (!folder.isEmpty()) {
+                f.setValue(QString::fromLatin1(QUrl::toPercentEncoding(folder, QByteArrayLiteral(" @+,=()"))), true);
             }
         }
         f.endGroup();
@@ -223,6 +283,44 @@ bool FolderColorStore::renamePrefix(const QString &oldPrefix, const QString &new
 bool FolderColorStore::removePrefix(const QString &prefix, QString *error) const
 {
     return renamePrefix(prefix, QString(), error);
+}
+
+bool FolderColorStore::addExplicitFolder(const QString &folder, QString *error) const
+{
+    const QString norm = normalizeFolderPath(folder);
+    if (norm.isEmpty()) {
+        return true;
+    }
+    QStringList list = explicitFolders();
+    if (list.contains(norm)) {
+        return true;
+    }
+    list << norm;
+    return writeState(allColors(), list, error);
+}
+
+bool FolderColorStore::renameExplicitPrefix(const QString &oldPrefix, const QString &newPrefix, QString *error) const
+{
+    const QString oldNorm = normalizeFolderPath(oldPrefix);
+    const QString newNorm = normalizeFolderPath(newPrefix);
+    if (oldNorm.isEmpty() || oldNorm == newNorm) {
+        return true;
+    }
+    const QStringList cur = explicitFolders();
+    QStringList next;
+    bool changed = false;
+    for (const QString &path : cur) {
+        const QString moved = renamedPath(path, oldNorm, newNorm, &changed);
+        if (!moved.isEmpty() && !next.contains(moved)) {
+            next << moved;
+        }
+    }
+    return changed ? writeState(allColors(), next, error) : true;
+}
+
+bool FolderColorStore::removeExplicitPrefix(const QString &prefix, QString *error) const
+{
+    return renameExplicitPrefix(prefix, QString(), error);
 }
 
 } // namespace zterminal

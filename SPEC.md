@@ -653,7 +653,7 @@ that directory on both platforms.
 | File | Format | Notes |
 |---|---|---|
 | `<ini>/zterminal/zterminal.ini` | QSettings INI (org `zterminal`, app `zterminal`) | Global preferences: `appearance/*`, `clipboard/*`, `logging/*`, `mouse/*`, `terminal/scrollbackLines`, `updates/checkOnStartup`, `vault/autoLock*`, `view/menuBarVisible` (see `app/AppSettings.cpp`); watched with `QFileSystemWatcher` so all windows apply changes |
-| `<config>/zterminal/folders.ini` | INI, owner-only | `[colors]` percent-encoded folder path = palette color id (1.11.0) |
+| `<config>/zterminal/folders.ini` | INI, owner-only | `[colors]` percent-encoded folder path = palette color id (1.11.0); `[folders]` percent-encoded paths of explicitly created folders, kept visible while empty (1.14.0) |
 | `<config>/zterminal/sessions/<name>.ini` | INI, owner-only | `[session]` name/type/approved/autoReconnect/clipboardWrite/folder/tags/favorite, `[ssh]` host/user/port/keyFile/jumpHost/extraArgs/keepalive*/authFromVault/credentialProfile, `[serial]` device/baud/data/parity/stop/flow/delays/localEcho/loginUser/enterSends, `[appearance]` per-session scheme/font. Never a password |
 | `<config>/zterminal/groups/<name>.ini` | INI, owner-only | `[group]` name, `version=1`, `openIn`, `staggerMs` (0–5000, default 250), `focusIndex`; `[member]` array of session names |
 | `<config>/zterminal/vault.bin` | binary (§4.5) | plus `vault.bin.lock` (`flock` for read-modify-write across processes) and `vault.bin.pending-deletions` |

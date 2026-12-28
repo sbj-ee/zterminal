@@ -23,8 +23,9 @@ const QList<FolderColorOption> &folderColorPalette();
 FolderColorOption folderColorById(const QString &id);
 bool isValidFolderColorId(const QString &id);
 
-// Persists optional folder colors in <config>/zterminal/folders.ini (owner-only
-// 0600, respecting XDG_CONFIG_HOME). Never holds secrets.
+// Persists optional folder colors and explicitly created (possibly empty)
+// folders in <config>/zterminal/folders.ini (owner-only 0600, respecting
+// XDG_CONFIG_HOME). Never holds secrets.
 class FolderColorStore
 {
 public:
@@ -51,8 +52,22 @@ public:
     // Removes colors for prefix and prefix/*.
     bool removePrefix(const QString &prefix, QString *error = nullptr) const;
 
+    // Explicit folders (normalized paths, sorted case-insensitively), stored in
+    // the [folders] group. They stay visible in the Sessions tree even while
+    // they hold no sessions, until they are deleted.
+    QStringList explicitFolders() const;
+    // Records folder as explicit. Empty paths are ignored.
+    bool addExplicitFolder(const QString &folder, QString *error = nullptr) const;
+    // Drops folder and folder/* from the explicit list.
+    bool removeExplicitPrefix(const QString &prefix, QString *error = nullptr) const;
+    // Moves explicit entries oldPrefix and oldPrefix/* to newPrefix (an empty
+    // newPrefix drops them, i.e. moves the folder's contents to the top level).
+    bool renameExplicitPrefix(const QString &oldPrefix, const QString &newPrefix, QString *error = nullptr) const;
+
 private:
     bool writeAll(const QMap<QString, QString> &map, QString *error) const;
+    // Rewrites both the [colors] and [folders] groups.
+    bool writeState(const QMap<QString, QString> &colors, const QStringList &folders, QString *error) const;
     QString m_path;
 };
 

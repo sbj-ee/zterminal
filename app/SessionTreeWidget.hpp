@@ -33,6 +33,7 @@ public:
     QPushButton *m_delete = nullptr;
     QPushButton *m_export = nullptr;
     QPushButton *m_import = nullptr;
+    QPushButton *m_newFolder = nullptr;
 };
 
 } // namespace zterminal

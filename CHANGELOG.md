@@ -8,6 +8,21 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.14.0 — 2026-12-28
+
+### Added
+- **Session folders.** The Sessions dialog can create, rename and delete folders in the Saved Sessions tree. Use the **New Folder…** button under the tree, or right-click a folder, a session or empty space. A new folder stays visible while it is empty, across dialog reopens and app restarts, until it is deleted; empty folders are stored in the `[folders]` group of `<config>/zterminal/folders.ini`, next to the folder colors. Folder names are trimmed and normalized like session folder paths, and `/` makes subfolders. Empty names, duplicates and the reserved names Favorites and Recents are refused. **Delete Folder…** never deletes sessions: the sessions in the folder and its subfolders move to the top level (ungrouped), after a confirmation that says how many sessions will be moved. An empty folder is deleted right away. Renaming a folder also renames its empty subfolders.
+
+### Changed
+- **Folder picker.** The **Folder** field on the right of the Sessions dialog is now an editable combo box listing all known folders, so you can pick an existing folder or type a new one. It stays in sync when folders are added, renamed or deleted and when sessions are dragged.
+- **Drag and drop.** Dragging sessions onto a folder moves them into it, and dragging them onto empty space or a top-level session moves them to the top level, as before. Drops onto the **Favorites** and **Recents** lists, and onto sessions listed in them, are rejected, so those lists never become folders. Folders and the Favorites and Recents lists cannot be dragged.
+
+### Fixed
+- **Font size box.** In the Sessions dialog, the font size box showing "Default" could clip the left edge of the text on macOS. The box is now sized from the width of "Default" plus the style's frame and buttons, and the font list shrinks instead of squeezing it.
+
+### Tests
+- `tst_sessionorg`: empty folders persist in `folders.ini` alongside colors and show in the tree; folder name validation; renaming updates sessions, empty subfolders and the Folder field; deleting a folder moves its sessions to the top level (confirmation wording, cancel, empty folder); drag-and-drop into a folder, out to the top level, and rejected drops on Favorites and Recents; the editable Folder combo box and its sync; the font size box is wide enough for "Default".
+
 ## 1.13.3 — 2026-12-27
 
 ### Changed
