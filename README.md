@@ -8,19 +8,19 @@ built with C++20, Qt 6 Widgets, and
 
 **1.14.0** — local shell, SSH, and serial sessions with tabs, an encrypted password
 vault, session logging, safe paste, Find, keepalive/reconnect, signed in-app
-updates, and brand colour themes with a theme editor. The version is shown in
+updates, and brand color themes with a theme editor. The version is shown in
 the window title (`zterminal 1.14.0 — <session>`), in Help → About and by
 `zterminal --version`. Release history: [CHANGELOG.md](CHANGELOG.md). Design
 notes: [docs/PLAN.md](docs/PLAN.md). Build and release specification:
 [SPEC.md](SPEC.md).
 
 zterminal is a classic PuTTY-style terminal: a menu bar, a session dialog with
-saved sessions, one session per tab, and PuTTY/X11 mouse behaviour (select to
+saved sessions, one session per tab, and PuTTY/X11 mouse behavior (select to
 copy, right-click to paste). It runs your local shell, or uses the system
 `ssh` (no shell, validated arguments) or a serial port. It does not implement
 SSH itself.
 
-![zterminal running a colour test, with a selection highlighted](docs/screenshot.png)
+![zterminal running a color test, with a selection highlighted](docs/screenshot.png)
 
 ## Features
 
@@ -30,7 +30,7 @@ SSH itself.
 - **xterm-style emulation** via libvterm: 16 / 256 / truecolor, bold, faint, italic,
   underline, reverse, strike, alternate screen, wide characters, bracketed paste,
   mouse modes 1000/1002/1003/1006, and focus reporting (1004).
-- **Colour schemes:** xterm, PuTTY, Solarized Dark, and the brand themes
+- **Color schemes:** xterm, PuTTY, Solarized Dark, and the brand themes
   **Boilermakers** (Purdue gold on black), **Badgers** (white on UW black, Badger
   Red accents) and **Packers** (white on Packers green, gold accents). Pick one in
   Settings → Preferences, View → Color Scheme, or the session dialog per saved
@@ -39,13 +39,13 @@ SSH itself.
   [screenshots](#themes).
 - **Theme editor** (Settings → Theme Editor…, or the bottom of View → Color Scheme):
   duplicate any scheme (brand ones too), edit the palette roles, the 16 ANSI
-  colours, cursor/selection colours, cursor style and blink, and optionally the
+  colors, cursor/selection colors, cursor style and blink, and optionally the
   terminal font and size, with a live preview. Save, rename, delete, apply,
   import and export. Custom themes are `*.ztheme.json` files in
   `~/.config/zterminal/themes/` (macOS: `~/Library/Preferences/zterminal/themes/`,
   see [Files](#files)) (format shared with zmail, see
   [docs/THEMES.md](docs/THEMES.md#theme-files-custom-themes)); zmail's themes in
-  `~/.config/zmail/themes/` are listed read-only, with the ANSI colours derived.
+  `~/.config/zmail/themes/` are listed read-only, with the ANSI colors derived.
 - **Blinking vertical-bar cursor** by default; programs can still change the shape
   and blink via terminal sequences (DECSCUSR / libvterm cursor props).
 - **Scrollback:** 100,000 lines per tab by default (or Unlimited in Preferences),
@@ -116,14 +116,14 @@ SSH itself.
 
 ## Themes
 
-The Boilermakers, Badgers and Packers colour schemes (offline sample session):
+The Boilermakers, Badgers and Packers color schemes (offline sample session):
 
 | Boilermakers | Badgers | Packers |
 |---|---|---|
 | ![zterminal in the Boilermakers theme](docs/screenshots/zterminal-boilermakers.png) | ![zterminal in the Badgers theme](docs/screenshots/zterminal-badgers.png) | ![zterminal in the Packers theme](docs/screenshots/zterminal-packers.png) |
 
 The Theme Editor (Settings → Theme Editor…) editing a custom theme, with the
-palette roles, the 16 ANSI colours, cursor and font settings and a live
+palette roles, the 16 ANSI colors, cursor and font settings and a live
 preview:
 
 ![The Theme Editor with a custom theme (Badgers Night) and its live preview](docs/screenshots/theme-editor.png)
@@ -135,9 +135,9 @@ themes move between them as `*.ztheme.json` files: **Export…** in one app's
 Theme Editor writes `<name>.ztheme.json`, and **Import…** in the other app's
 editor copies it into that app's themes folder. If both apps run under the
 same user, each one also lists the other's custom themes read-only without
-importing. A theme made in zmail has no terminal colours, so zterminal derives
-the ANSI colours from its palette; zmail keeps but ignores a zterminal theme's
-terminal block. The format, the file locations and how missing colours are
+importing. A theme made in zmail has no terminal colors, so zterminal derives
+the ANSI colors from its palette; zmail keeps but ignores a zterminal theme's
+terminal block. The format, the file locations and how missing colors are
 filled in are in [docs/THEMES.md](docs/THEMES.md).
 
 ![The Boilermakers, Badgers and Packers themes in zmail (top) and zterminal (bottom)](docs/brand-themes.png)
@@ -390,7 +390,7 @@ password prompt that comes from the session's own target, as resolved by
 `ssh -G` (so `~/.ssh/config` `HostName`/`User`/`HostKeyAlias` count):
 
 - `user@host's password:` and `(user@host) Password:` (keyboard-interactive,
-  OpenSSH 8.4+) are labelled by ssh itself; the label must be the target.
+  OpenSSH 8.4+) are labeled by ssh itself; the label must be the target.
   Through a jump host (`-J`, `ProxyJump`, `ProxyCommand`) the jump host's own
   prompt therefore never receives the target's password — you type that one.
 - A bare `Password:` (keyboard-interactive from older OpenSSH, or a device
