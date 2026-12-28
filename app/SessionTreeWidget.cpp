@@ -80,7 +80,13 @@ SessionTreeWidget::SessionTreeWidget(const QString &storeDirectory, QWidget *par
         b->setAutoDefault(false);
         ioButtons->addWidget(b);
     }
+    m_newFolder = new QPushButton(QStringLiteral("New &Folder\u2026"));
+    m_newFolder->setObjectName(QStringLiteral("newFolder"));
+    m_newFolder->setToolTip(QStringLiteral("Create a folder (it stays visible while empty). "
+                                           "Right-click the tree to rename or delete folders."));
+    m_newFolder->setAutoDefault(false);
     ioButtons->addStretch(1);
+    ioButtons->addWidget(m_newFolder);
     savedLayout->addLayout(ioButtons);
     auto *where = new QLabel(QStringLiteral("<small>Stored in %1 (no passwords; stored passwords live only in the encrypted vault)</small>")
                                  .arg(QDir::toNativeSeparators(storeDirectory).replace(QDir::homePath(), QStringLiteral("~"))));

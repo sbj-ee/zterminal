@@ -1,0 +1,36 @@
+-- The C compiler identification is GNU 15.3.0
+-- The CXX compiler identification is GNU 15.3.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /workspace/zterminal-paste-confirm/tools/mamba/envs/zt/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /workspace/zterminal-paste-confirm/tools/mamba/envs/zt/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Performing Test HAVE_STDATOMIC
+-- Performing Test HAVE_STDATOMIC - Success
+-- Found WrapAtomic: TRUE
+-- Found OpenGL: /workspace/zterminal-paste-confirm/tools/mamba/envs/zt/lib/libGL.so
+-- Found WrapOpenGL: TRUE
+-- Could NOT find WrapVulkanHeaders (missing: Vulkan_INCLUDE_DIR) 
+-- Found PkgConfig: /workspace/zterminal-paste-confirm/tools/mamba/envs/zt/bin/pkg-config (found version "0.29.2")
+-- Checking for module 'libsodium>=1.0.18'
+--   Found libsodium, version 1.0.22
+-- Performing Test ZT_HAVE_STACK_CLASH
+-- Performing Test ZT_HAVE_STACK_CLASH - Success
+-- Performing Test ZT_HAVE_CF_PROTECTION
+-- Performing Test ZT_HAVE_CF_PROTECTION - Success
+-- Performing Test ZT_HAVE_RELRO_NOW
+-- Performing Test ZT_HAVE_RELRO_NOW - Success
+-- Performing Test ZT_HAVE_NOEXECSTACK
+-- Performing Test ZT_HAVE_NOEXECSTACK - Success
+-- zterminal: CPack configured (version 1.13.3)
+-- Configuring done (4.6s)
+-- Generating done (0.2s)
+-- Build files have been written to: /workspace/zterminal-session-folders/build

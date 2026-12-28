@@ -30,7 +30,7 @@ SessionTreeModel::SessionTreeModel(QObject *parent)
 SessionTreeModel::~SessionTreeModel() = default;
 
 void SessionTreeModel::rebuild(const SessionIndex &index, const FolderColorStore &colors,
-                               const QStringList &recents)
+                               const QStringList &recents, const QStringList &extraFolders)
 {
     beginResetModel();
     m_root = std::make_unique<Node>();
@@ -116,7 +116,21 @@ void SessionTreeModel::rebuild(const SessionIndex &index, const FolderColorStore
     };
 
     // Ensure every folder path exists in sorted order so sibling folders stay sorted.
-    for (const QString &folderPath : index.allFolders()) {
+    QStringList folderPaths = index.allFolders();
+    for (const QString &extra : extraFolders) {
+        QString f = normalizeFolderPath(extra);
+        while (!f.isEmpty()) {
+            if (!folderPaths.contains(f)) {
+                folderPaths << f;
+            }
+            const qsizetype slash = f.lastIndexOf(QLatin1Char('/'));
+            if (slash < 0) {
+                break;
+            }
+            f = f.left(slash);
+        }
+    }
+    for (const QString &folderPath : folderPaths) {
         const QStringList parts = folderPath.split(QLatin1Char('/'), Qt::SkipEmptyParts);
         Node *cur = m_root.get();
         QString built;

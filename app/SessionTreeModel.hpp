@@ -48,7 +48,9 @@ public:
 
     // Rebuilds the tree from the cached SessionIndex, FolderColorStore, and
     // recent-session names (purely in memory; no per-session disk reads).
-    void rebuild(const SessionIndex &index, const FolderColorStore &colors, const QStringList &recents);
+    // extraFolders: explicitly created folders (kept visible even when empty).
+    void rebuild(const SessionIndex &index, const FolderColorStore &colors, const QStringList &recents,
+                 const QStringList &extraFolders = {});
 
     QModelIndex index(int row, int column, const QModelIndex &parent = {}) const override;
     QModelIndex parent(const QModelIndex &child) const override;

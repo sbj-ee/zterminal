@@ -82,6 +82,7 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
     m_delete = savedBox->m_delete;
     m_export = savedBox->m_export;
     m_import = savedBox->m_import;
+    m_newFolder = savedBox->m_newFolder;
 
     // Right: connection.
     auto *connBox = new QGroupBox(QStringLiteral("Connection"));
@@ -94,7 +95,15 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
     m_type->addItem(QStringLiteral("Serial"), SessionConfig::typeToString(SessionConfig::Type::Serial));
     typeForm->addRow(QStringLiteral("Type:"), m_type);
     auto *orgRow = new QHBoxLayout;
-    m_folder = lineEdit("sessionFolder", QStringLiteral("Optional, e.g. RegionA/Site01"));
+    m_folder = new QComboBox;
+    m_folder->setObjectName(QStringLiteral("sessionFolder"));
+    m_folder->setEditable(true);
+    m_folder->setInsertPolicy(QComboBox::NoInsert);
+    m_folder->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_folder->setMinimumContentsLength(12);
+    m_folder->lineEdit()->setPlaceholderText(QStringLiteral("Optional, e.g. RegionA/Site01"));
+    m_folder->setToolTip(QStringLiteral("Pick an existing folder or type a new one (use / for subfolders). "
+                                        "Leave empty for the top level."));
     m_favorite = new QCheckBox(QStringLiteral("Favorite"));
     m_favorite->setObjectName(QStringLiteral("sessionFavorite"));
     orgRow->addWidget(m_folder, 1);
@@ -192,6 +201,22 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
     connect(m_delete, &QPushButton::clicked, this, &SessionDialog::deleteSelected);
     connect(m_export, &QPushButton::clicked, this, &SessionDialog::exportSessions);
     connect(m_import, &QPushButton::clicked, this, &SessionDialog::importSessions);
+    connect(m_newFolder, &QPushButton::clicked, this, [this]() {
+        // Inside a selected folder (or the folder of a selected session), create a subfolder.
+        const QModelIndex cur = m_tree->currentIndex();
+        QString parentPath;
+        if (cur.isValid() && m_tree->selectionModel()->isSelected(cur)) {
+            const auto kind = static_cast<SessionTreeModel::NodeKind>(
+                cur.data(SessionTreeModel::NodeKindRole).toInt());
+            if (kind == SessionTreeModel::NodeKind::Folder) {
+                parentPath = cur.data(SessionTreeModel::FolderPathRole).toString();
+            } else if (kind == SessionTreeModel::NodeKind::Session
+                       && !cur.data(SessionTreeModel::IsVirtualChildRole).toBool()) {
+                parentPath = cur.data(SessionTreeModel::FolderPathRole).toString();
+            }
+        }
+        newFolderInteractive(parentPath);
+    });
     connect(m_filter, &QLineEdit::textChanged, this, &SessionDialog::onFilterChanged);
     connect(m_expandAll, &QPushButton::clicked, this, [this]() {
         m_tree->expandAll();
@@ -289,7 +314,8 @@ void SessionDialog::refreshList(const QString &select)
         m_savedExpanded = collectExpandedFolders();
     }
     const QSignalBlocker block(m_tree->selectionModel());
-    m_model->rebuild(m_index, m_colors, AppSettings::recentSessions());
+    m_model->rebuild(m_index, m_colors, AppSettings::recentSessions(), m_colors.explicitFolders());
+    refreshFolderChoices();
     if (m_filtering) {
         m_tree->expandAll();
     } else {
@@ -564,7 +590,7 @@ SessionConfig SessionDialog::config() const
     SessionConfig c;
     c.name = m_name->text().trimmed();
     c.type = SessionConfig::typeFromString(m_type->currentData().toString());
-    c.folder = normalizeFolderPath(m_folder->text());
+    c.folder = normalizeFolderPath(folderFieldText());
     c.tags = parseTagsString(m_tags->text());
     c.favorite = m_favorite->isChecked();
     c.autoLog = m_autoLog->isChecked();
@@ -608,7 +634,7 @@ void SessionDialog::setConfig(const SessionConfig &s)
 {
     m_name->setText(s.name);
     m_type->setCurrentIndex(std::max(0, m_type->findData(SessionConfig::typeToString(s.type))));
-    m_folder->setText(s.folder);
+    setFolderFieldText(s.folder);
     m_tags->setText(formatTagsString(s.tags));
     m_favorite->setChecked(s.favorite);
     m_autoLog->setChecked(s.autoLog);
@@ -792,10 +818,18 @@ void SessionDialog::showListMenu(const QPoint &pos)
     if (under.isValid() && !m_tree->selectionModel()->isSelected(under)) {
         m_tree->setCurrentIndex(under);
     }
-    const QModelIndex cur = under.isValid() ? under : m_tree->currentIndex();
-    if (!cur.isValid()) {
+    if (!under.isValid()) {
+        // Empty space: offer to create a top-level folder.
+        QMenu menu(this);
+        menu.setObjectName(QStringLiteral("rootContextMenu"));
+        QAction *newFolder = menu.addAction(QStringLiteral("&New Folder\u2026"));
+        newFolder->setObjectName(QStringLiteral("newFolderMenu"));
+        if (menu.exec(m_tree->viewport()->mapToGlobal(pos)) == newFolder) {
+            newFolderInteractive();
+        }
         return;
     }
+    const QModelIndex cur = under;
     const auto kind = static_cast<SessionTreeModel::NodeKind>(
         cur.data(SessionTreeModel::NodeKindRole).toInt());
 
@@ -817,17 +851,26 @@ void SessionDialog::showListMenu(const QPoint &pos)
             ca->setChecked(opt.id == currentColor);
             ca->setData(opt.id);
         }
+        QAction *newFolder = menu.addAction(QStringLiteral("&New Folder\u2026"));
+        newFolder->setObjectName(QStringLiteral("newFolderMenu"));
         QAction *renameFolder = menu.addAction(QStringLiteral("&Rename / Move Folder\u2026"));
         renameFolder->setObjectName(QStringLiteral("renameFolder"));
         QAction *bulkFolder = menu.addAction(QStringLiteral("&Bulk Edit Sessions in Folder\u2026"));
         bulkFolder->setObjectName(QStringLiteral("bulkEditFolder"));
         bulkFolder->setEnabled(!folderSessions.isEmpty());
+        menu.addSeparator();
+        QAction *deleteFolderAction = menu.addAction(QStringLiteral("&Delete Folder\u2026"));
+        deleteFolderAction->setObjectName(QStringLiteral("deleteFolder"));
         QAction *chosen = menu.exec(m_tree->viewport()->mapToGlobal(pos));
         if (!chosen) {
             return;
         }
         if (chosen == openTabs) {
             openFolderAsTabs(folderPath);
+        } else if (chosen == newFolder) {
+            newFolderInteractive(folderPath);
+        } else if (chosen == deleteFolderAction) {
+            deleteFolderInteractive(folderPath);
         } else if (chosen == renameFolder) {
             renameFolderInteractive(folderPath);
         } else if (chosen == bulkFolder) {
@@ -858,6 +901,9 @@ void SessionDialog::showListMenu(const QPoint &pos)
         fav->setObjectName(QStringLiteral("toggleFavorite"));
         QAction *move = menu.addAction(QStringLiteral("&Move to Folder\u2026"));
         move->setObjectName(QStringLiteral("moveToFolder"));
+        menu.addSeparator();
+        QAction *newFolder = menu.addAction(QStringLiteral("&New Folder\u2026"));
+        newFolder->setObjectName(QStringLiteral("newFolderMenu"));
         QAction *chosen = menu.exec(m_tree->viewport()->mapToGlobal(pos));
         if (chosen == menu.findChild<QAction *>(QStringLiteral("renameSession"))) {
             renameSelected();
@@ -869,17 +915,24 @@ void SessionDialog::showListMenu(const QPoint &pos)
             toggleFavoriteSelected();
         } else if (chosen == move) {
             moveSelectedInteractive(sel);
+        } else if (chosen == newFolder) {
+            newFolderInteractive();
         }
     } else {
         QAction *move = menu.addAction(QStringLiteral("&Move %1 Sessions to Folder\u2026").arg(sel.size()));
         move->setObjectName(QStringLiteral("moveToFolder"));
         QAction *bulk = menu.addAction(QStringLiteral("&Bulk Edit %1 Sessions\u2026").arg(sel.size()));
         bulk->setObjectName(QStringLiteral("bulkEditSessions"));
+        menu.addSeparator();
+        QAction *newFolder = menu.addAction(QStringLiteral("&New Folder\u2026"));
+        newFolder->setObjectName(QStringLiteral("newFolderMenu"));
         QAction *chosen = menu.exec(m_tree->viewport()->mapToGlobal(pos));
         if (chosen == move) {
             moveSelectedInteractive(sel);
         } else if (chosen == bulk) {
             showBulkEditDialog(sel, QStringLiteral("%1 selected sessions").arg(sel.size()));
+        } else if (chosen == newFolder) {
+            newFolderInteractive();
         }
     }
 }
@@ -1299,7 +1352,7 @@ int SessionDialog::moveSessionsToFolder(const QStringList &names, const QString 
         if (m_store.save(*s)) {
             m_index.noteSaved(*s);
             if (m_loadedName == name) {
-                m_folder->setText(norm);
+                setFolderFieldText(norm);
             }
             ++moved;
         } else {
@@ -1341,13 +1394,36 @@ int SessionDialog::renameFolderSubtree(const QString &oldFolder, const QString &
         if (m_store.save(*s)) {
             m_index.noteSaved(*s);
             if (m_loadedName == name) {
-                m_folder->setText(s->folder);
+                setFolderFieldText(s->folder);
             }
             ++moved;
         }
     }
     m_colors.renamePrefix(oldNorm, newNorm);
+    m_colors.renameExplicitPrefix(oldNorm, newNorm);
+    if (newNorm.isEmpty()) {
+        // Moved to the top level: subfolders keep their relative paths.
+        for (const QString &name : affected) {
+            if (const auto s = m_index.get(name); s && !s->folder.isEmpty()) {
+                m_colors.addExplicitFolder(s->folder);
+            }
+        }
+    } else {
+        m_colors.addExplicitFolder(newNorm);
+    }
+    // Keep the form's folder in sync when the loaded session was not saved yet
+    // or the field names the renamed folder itself.
+    const QString fieldNorm = normalizeFolderPath(folderFieldText());
+    if (fieldNorm == oldNorm) {
+        setFolderFieldText(newNorm);
+    } else if (fieldNorm.startsWith(oldSlash)) {
+        const QString tail = fieldNorm.mid(oldSlash.size());
+        setFolderFieldText(newNorm.isEmpty() ? tail : (newNorm + QLatin1Char('/') + tail));
+    }
     refreshList();
+    if (!newNorm.isEmpty()) {
+        selectFolder(newNorm);
+    }
     return moved;
 }
 
@@ -1558,6 +1634,210 @@ void SessionDialog::showBulkEditDialog(const QStringList &names, const QString &
     spec.tags = parseTagsString(edTags->text());
     spec.appendTags = chkAppendTags->isChecked();
     applyBulkEdit(names, spec);
+}
+
+
+QString SessionDialog::folderFieldText() const
+{
+    return m_folder->currentText();
+}
+
+void SessionDialog::setFolderFieldText(const QString &folder)
+{
+    m_folder->setCurrentText(folder);
+}
+
+QStringList SessionDialog::knownFolders() const
+{
+    QSet<QString> set;
+    const auto addWithAncestors = [&set](QString f) {
+        f = normalizeFolderPath(f);
+        while (!f.isEmpty()) {
+            set.insert(f);
+            const qsizetype slash = f.lastIndexOf(QLatin1Char('/'));
+            if (slash < 0) {
+                break;
+            }
+            f = f.left(slash);
+        }
+    };
+    for (const QString &f : m_index.allFolders()) {
+        addWithAncestors(f);
+    }
+    for (const QString &f : m_colors.explicitFolders()) {
+        addWithAncestors(f);
+    }
+    QStringList out(set.constBegin(), set.constEnd());
+    std::sort(out.begin(), out.end(), [](const QString &a, const QString &b) {
+        const int cmp = QString::compare(a, b, Qt::CaseInsensitive);
+        return cmp != 0 ? cmp < 0 : a < b;
+    });
+    return out;
+}
+
+QStringList SessionDialog::folderChoices() const
+{
+    QStringList out;
+    for (int i = 0; i < m_folder->count(); ++i) {
+        out << m_folder->itemText(i);
+    }
+    return out;
+}
+
+void SessionDialog::refreshFolderChoices()
+{
+    const QString text = m_folder->currentText();
+    const QStringList wanted = knownFolders();
+    if (folderChoices() == wanted) {
+        return;
+    }
+    const QSignalBlocker block(m_folder);
+    const QSignalBlocker blockEdit(m_folder->lineEdit());
+    m_folder->clear();
+    m_folder->addItems(wanted);
+    m_folder->setCurrentText(text);
+}
+
+bool SessionDialog::selectFolder(const QString &folderPath)
+{
+    const QModelIndex srcIdx = m_model->indexForFolder(folderPath);
+    if (!srcIdx.isValid()) {
+        return false;
+    }
+    const QModelIndex proxyIdx = m_proxy->mapFromSource(srcIdx);
+    if (!proxyIdx.isValid()) {
+        return false;
+    }
+    for (QModelIndex p = proxyIdx.parent(); p.isValid(); p = p.parent()) {
+        m_tree->expand(p);
+    }
+    m_tree->setCurrentIndex(proxyIdx);
+    m_tree->scrollTo(proxyIdx);
+    return true;
+}
+
+QString SessionDialog::createFolder(const QString &name, const QString &parentFolder, QString *error)
+{
+    const auto fail = [error](const QString &msg) {
+        if (error) {
+            *error = msg;
+        }
+        return QString();
+    };
+    QString path = normalizeFolderPath(name);
+    const QString parent = normalizeFolderPath(parentFolder);
+    // A relative name typed for a subfolder goes inside the parent; a path that
+    // already starts with the parent (or contains "/") is taken as written.
+    if (!parent.isEmpty() && !path.isEmpty() && !path.contains(QLatin1Char('/'))
+        && path != parent) {
+        path = parent + QLatin1Char('/') + path;
+    }
+    if (path.isEmpty()) {
+        return fail(QStringLiteral("Enter a folder name."));
+    }
+    const QString top = path.section(QLatin1Char('/'), 0, 0);
+    if (top.compare(QStringLiteral("Favorites"), Qt::CaseInsensitive) == 0
+        || top.compare(QStringLiteral("Recents"), Qt::CaseInsensitive) == 0) {
+        return fail(QStringLiteral("\"%1\" is reserved for the built-in %1 list.").arg(top));
+    }
+    if (knownFolders().contains(path)) {
+        return fail(QStringLiteral("Folder \"%1\" already exists.").arg(path));
+    }
+    QString err;
+    if (!m_colors.addExplicitFolder(path, &err)) {
+        return fail(err);
+    }
+    setError({});
+    refreshList();
+    selectFolder(path);
+    if (error) {
+        error->clear();
+    }
+    return path;
+}
+
+void SessionDialog::newFolderInteractive(const QString &parentFolder)
+{
+    const QString parent = normalizeFolderPath(parentFolder);
+    QInputDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("newFolderDialog"));
+    dlg.setWindowTitle(QStringLiteral("New Folder"));
+    dlg.setLabelText(parent.isEmpty()
+                         ? QStringLiteral("Folder name (use / for subfolders):")
+                         : QStringLiteral("New folder in \"%1\" (a name, or a path with /):").arg(parent));
+    dlg.setInputMode(QInputDialog::TextInput);
+    dlg.setOkButtonText(QStringLiteral("&Create"));
+    if (dlg.exec() != QDialog::Accepted) {
+        return;
+    }
+    QString err;
+    if (createFolder(dlg.textValue(), parent, &err).isEmpty()) {
+        setError(err);
+    }
+}
+
+bool SessionDialog::deleteFolder(const QString &folder, bool confirm)
+{
+    const QString norm = normalizeFolderPath(folder);
+    if (norm.isEmpty() || !knownFolders().contains(norm)) {
+        return false;
+    }
+    const QStringList sessions = m_index.sessionsInFolder(norm, true);
+    if (confirm && !sessions.isEmpty()) {
+        QMessageBox box(this);
+        box.setObjectName(QStringLiteral("confirmDeleteFolder"));
+        box.setIcon(QMessageBox::Question);
+        box.setWindowTitle(QStringLiteral("Delete Folder"));
+        const QString what = sessions.size() == 1
+            ? QStringLiteral("Its 1 session will be moved to the top level (ungrouped).")
+            : QStringLiteral("Its %1 sessions will be moved to the top level (ungrouped).").arg(sessions.size());
+        box.setText(QStringLiteral("Delete folder \"%1\"?").arg(norm));
+        box.setInformativeText(what + QStringLiteral(" No session is deleted."));
+        QPushButton *del = box.addButton(QStringLiteral("&Delete Folder"), QMessageBox::AcceptRole);
+        del->setObjectName(QStringLiteral("confirmDeleteFolderYes"));
+        QPushButton *cancel = box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(cancel);
+        box.exec();
+        if (box.clickedButton() != del) {
+            return false;
+        }
+    }
+    const QString slash = norm + QLatin1Char('/');
+    QStringList failed;
+    for (const QString &name : sessions) {
+        auto s = m_store.load(name);
+        if (!s) {
+            continue;
+        }
+        s->folder.clear();
+        if (m_store.save(*s)) {
+            m_index.noteSaved(*s);
+            if (m_loadedName == name) {
+                setFolderFieldText(QString());
+            }
+        } else {
+            failed << name;
+        }
+    }
+    QString err;
+    if (!m_colors.removeExplicitPrefix(norm, &err) || !m_colors.removePrefix(norm, &err)) {
+        setError(err);
+    } else if (!failed.isEmpty()) {
+        setError(QStringLiteral("Could not move: %1").arg(failed.join(QStringLiteral(", "))));
+    } else {
+        setError({});
+    }
+    const QString field = normalizeFolderPath(folderFieldText());
+    if (field == norm || field.startsWith(slash)) {
+        setFolderFieldText(QString());
+    }
+    refreshList();
+    return failed.isEmpty();
+}
+
+void SessionDialog::deleteFolderInteractive(const QString &folder)
+{
+    deleteFolder(folder, true);
 }
 
 } // namespace zterminal

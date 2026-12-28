@@ -85,10 +85,32 @@ public:
     int applyBulkEdit(const QStringList &names, const BulkEditSpec &spec);
     bool openFolderAsTabs(const QString &folderPath);
 
+    // Folder management (public for tests).
+    // All known folders: folders holding sessions plus explicitly created ones
+    // (and their ancestors), sorted case-insensitively.
+    QStringList knownFolders() const;
+    // Creates an explicit folder (visible while empty). parentFolder, when
+    // given, prefixes a relative name. Returns the normalized path, or an
+    // empty string (with *error set) for an empty name, a reserved virtual
+    // group name (Favorites/Recents) or a folder that already exists.
+    QString createFolder(const QString &name, const QString &parentFolder = {}, QString *error = nullptr);
+    // Deletes a folder: its sessions (and those in subfolders) move to the top
+    // level (ungrouped); no session is deleted. Asks for confirmation when the
+    // folder holds sessions unless confirm is false. Returns false if cancelled.
+    bool deleteFolder(const QString &folder, bool confirm = true);
+    void newFolderInteractive(const QString &parentFolder = {});
+    void deleteFolderInteractive(const QString &folder);
+    bool selectFolder(const QString &folderPath);
+    // Items currently offered by the right-side Folder combo box.
+    QStringList folderChoices() const;
+
     static QString shellQuote(const QStringList &argv); // display only
 
 private:
     void refreshList(const QString &select = {});
+    void refreshFolderChoices();
+    QString folderFieldText() const;
+    void setFolderFieldText(const QString &folder);
     void refreshProfiles(const QString &selectId = {});
     void manageProfiles();
     void onFilterChanged(const QString &text);
@@ -124,8 +146,9 @@ private:
     QPushButton *m_delete = nullptr;
     QPushButton *m_export = nullptr;
     QPushButton *m_import = nullptr;
+    QPushButton *m_newFolder = nullptr;
     QComboBox *m_type = nullptr;
-    QLineEdit *m_folder = nullptr;
+    QComboBox *m_folder = nullptr; // editable: pick a known folder or type a new one
     QLineEdit *m_tags = nullptr;
     QCheckBox *m_favorite = nullptr;
     QWidget *m_sshBox = nullptr;

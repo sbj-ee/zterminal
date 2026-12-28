@@ -1,0 +1,251 @@
+[1/251] Automatic MOC for target vterm
+[2/251] Automatic MOC for target zterminal_askpass_policy
+[3/251] Building CXX object third_party/libvterm/CMakeFiles/vterm.dir/vterm_autogen/mocs_compilation.cpp.o
+[4/251] Building C object third_party/libvterm/CMakeFiles/vterm.dir/src/encoding.c.o
+[5/251] Building C object third_party/libvterm/CMakeFiles/vterm.dir/src/keyboard.c.o
+[6/251] Building C object third_party/libvterm/CMakeFiles/vterm.dir/src/mouse.c.o
+[7/251] Building C object third_party/libvterm/CMakeFiles/vterm.dir/src/parser.c.o
+[8/251] Building CXX object askpass/CMakeFiles/zterminal_askpass_policy.dir/zterminal_askpass_policy_autogen/mocs_compilation.cpp.o
+[9/251] Building C object third_party/libvterm/CMakeFiles/vterm.dir/src/unicode.c.o
+[10/251] Building C object askpass/CMakeFiles/zterminal_askpass_policy.dir/askpass_policy.c.o
+[11/251] Building C object third_party/libvterm/CMakeFiles/vterm.dir/src/pen.c.o
+[12/251] Building C object third_party/libvterm/CMakeFiles/vterm.dir/src/vterm.c.o
+[13/251] Linking CXX static library askpass/libzterminal_askpass_policy.a
+[14/251] Automatic MOC for target zterminal-askpass
+[15/251] Building CXX object askpass/CMakeFiles/zterminal-askpass.dir/zterminal-askpass_autogen/mocs_compilation.cpp.o
+[16/251] Building C object askpass/CMakeFiles/zterminal-askpass.dir/zterminal-askpass.c.o
+[17/251] Linking CXX executable app/zterminal-askpass
+[18/251] Building C object third_party/libvterm/CMakeFiles/vterm.dir/src/screen.c.o
+[19/251] Building C object third_party/libvterm/CMakeFiles/vterm.dir/src/state.c.o
+[20/251] Linking CXX static library third_party/libvterm/libvterm.a
+[21/251] Automatic MOC for target zterminal_core
+[22/251] Building CXX object core/CMakeFiles/zterminal_core.dir/Contrast.cpp.o
+[23/251] Building CXX object core/CMakeFiles/zterminal_core.dir/ProcessHardening.cpp.o
+[24/251] Building CXX object core/CMakeFiles/zterminal_core.dir/Selection.cpp.o
+[25/251] Building CXX object core/CMakeFiles/zterminal_core.dir/Terminal.cpp.o
+[26/251] Building CXX object core/CMakeFiles/zterminal_core.dir/zterminal_core_autogen/mocs_compilation.cpp.o
+[27/251] Building CXX object core/CMakeFiles/zterminal_core.dir/Pty.cpp.o
+[28/251] Building CXX object core/CMakeFiles/zterminal_core.dir/ColorScheme.cpp.o
+[29/251] Building CXX object core/CMakeFiles/zterminal_core.dir/MouseSettings.cpp.o
+[30/251] Building CXX object core/CMakeFiles/zterminal_core.dir/WindowTitle.cpp.o
+[31/251] Building CXX object core/CMakeFiles/zterminal_core.dir/CommandLine.cpp.o
+[32/251] Building CXX object core/CMakeFiles/zterminal_core.dir/ThemeFile.cpp.o
+[33/251] Building CXX object core/CMakeFiles/zterminal_core.dir/RestoreFile.cpp.o
+[34/251] Building CXX object core/CMakeFiles/zterminal_core.dir/Session.cpp.o
+[35/251] Building CXX object core/CMakeFiles/zterminal_core.dir/FolderColor.cpp.o
+[36/251] Building CXX object core/CMakeFiles/zterminal_core.dir/SessionStore.cpp.o
+[37/251] Building CXX object core/CMakeFiles/zterminal_core.dir/SessionIndex.cpp.o
+[38/251] Building CXX object core/CMakeFiles/zterminal_core.dir/SessionExport.cpp.o
+[39/251] Building CXX object core/CMakeFiles/zterminal_core.dir/GroupStore.cpp.o
+[40/251] Building CXX object core/CMakeFiles/zterminal_core.dir/SecureBuffer.cpp.o
+[41/251] Building CXX object core/CMakeFiles/zterminal_core.dir/SerialBackend.cpp.o
+[42/251] Building CXX object core/CMakeFiles/zterminal_core.dir/LogTextFilter.cpp.o
+[43/251] Building CXX object core/CMakeFiles/zterminal_core.dir/Vault.cpp.o
+[44/251] Building CXX object core/CMakeFiles/zterminal_core.dir/AskpassServer.cpp.o
+[45/251] Building CXX object core/CMakeFiles/zterminal_core.dir/VaultBindings.cpp.o
+[46/251] Building CXX object core/CMakeFiles/zterminal_core.dir/TerminalSearch.cpp.o
+[47/251] Building CXX object core/CMakeFiles/zterminal_core.dir/CredentialProfile.cpp.o
+[48/251] Building CXX object core/CMakeFiles/zterminal_core.dir/SessionLog.cpp.o
+[49/251] Building CXX object core/CMakeFiles/zterminal_core.dir/Reconnect.cpp.o
+[50/251] Building CXX object core/CMakeFiles/zterminal_core.dir/Scrollback.cpp.o
+[51/251] Building CXX object core/CMakeFiles/zterminal_core.dir/PasteGuard.cpp.o
+[52/251] Building CXX object core/CMakeFiles/zterminal_core.dir/Minisign.cpp.o
+[53/251] Building CXX object core/CMakeFiles/zterminal_core.dir/UpdateSigningKey.cpp.o
+[54/251] Building CXX object core/CMakeFiles/zterminal_core.dir/Update.cpp.o
+[55/251] Building CXX object core/CMakeFiles/zterminal_core.dir/UpdateChecker.cpp.o
+[56/251] Linking CXX static library core/libzterminal_core.a
+[57/251] Automatic MOC for target tst_terminal
+[58/251] Automatic MOC for target tst_selection
+[59/251] Automatic MOC for target tst_misc
+[60/251] Automatic MOC for target tst_sessions
+[61/251] Automatic MOC for target tst_pty
+[62/251] Automatic MOC for target tst_askpass
+[63/251] Automatic MOC for target tst_vault
+[64/251] Automatic MOC for target tst_groups
+[65/251] Automatic MOC for target tst_serial
+[66/251] Automatic MOC for target zterminal_ui
+[67/251] Automatic MOC for target tst_hardening
+[68/251] Automatic MOC for target tst_pasteguard
+[69/251] Automatic MOC for target tst_scrollback
+[70/251] Automatic MOC for target tst_sessionlog
+[71/251] Automatic MOC for target tst_restore
+[72/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/FindBar.cpp.o
+[73/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/PreferencesDialog.cpp.o
+[74/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/TerminalView.cpp.o
+[75/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/zterminal_ui_autogen/mocs_compilation.cpp.o
+[76/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/SessionWidget.cpp.o
+[77/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/AppSettings.cpp.o
+[78/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/SessionTreeWidget.cpp.o
+[79/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/MainWindow.cpp.o
+[80/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/ThemeEditorDialog.cpp.o
+[81/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/SshSettingsWidget.cpp.o
+[82/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/SerialSettingsWidget.cpp.o
+[83/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/AppearanceSettingsWidget.cpp.o
+[84/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/SessionDialog.cpp.o
+[85/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/VaultManager.cpp.o
+[86/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/QuickConnectDialog.cpp.o
+[87/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/SessionTreeModel.cpp.o
+[88/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/VaultDialogs.cpp.o
+[89/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/CredentialProfilesDialog.cpp.o
+[90/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/PasteConfirmDialog.cpp.o
+[91/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/ImportReviewDialog.cpp.o
+[92/251] Automatic MOC for target tst_minisign
+[93/251] Building CXX object tests/CMakeFiles/tst_terminal.dir/tst_terminal_autogen/mocs_compilation.cpp.o
+[94/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/GroupOpener.cpp.o
+[95/251] Building CXX object tests/CMakeFiles/tst_terminal.dir/TestEnvGuard.cpp.o
+[96/251] Building CXX object tests/CMakeFiles/tst_selection.dir/tst_selection_autogen/mocs_compilation.cpp.o
+[97/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/UpdateDialog.cpp.o
+[98/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/GroupPicker.cpp.o
+[99/251] Building CXX object tests/CMakeFiles/tst_pty.dir/tst_pty_autogen/mocs_compilation.cpp.o
+[100/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/GroupDialog.cpp.o
+[101/251] Building CXX object tests/CMakeFiles/tst_selection.dir/TestEnvGuard.cpp.o
+[102/251] Building CXX object tests/CMakeFiles/tst_misc.dir/tst_misc_autogen/mocs_compilation.cpp.o
+[103/251] Building CXX object tests/CMakeFiles/tst_pty.dir/TestEnvGuard.cpp.o
+[104/251] Building CXX object tests/CMakeFiles/tst_misc.dir/TestEnvGuard.cpp.o
+[105/251] Building CXX object tests/CMakeFiles/tst_sessions.dir/tst_sessions_autogen/mocs_compilation.cpp.o
+[106/251] Building CXX object app/CMakeFiles/zterminal_ui.dir/UpdateManager.cpp.o
+[107/251] Linking CXX static library app/libzterminal_ui.a
+[108/251] Automatic MOC for target zterminal
+[109/251] Automatic MOC for target tst_themefile
+[110/251] Building CXX object tests/CMakeFiles/tst_selection.dir/tst_selection.cpp.o
+[111/251] Automatic MOC for target tst_view
+[112/251] Automatic MOC for target tst_settings
+[113/251] Automatic MOC for target tst_sessionui
+[114/251] Automatic MOC for target tst_serialui
+[115/251] Automatic MOC for target tst_vaultui
+[116/251] Automatic MOC for target tst_logui
+[117/251] Automatic MOC for target tst_safepaste
+[118/251] Automatic MOC for target tst_find
+[119/251] Building CXX object tests/CMakeFiles/tst_misc.dir/tst_misc.cpp.o
+[120/251] Building CXX object tests/CMakeFiles/tst_pty.dir/tst_pty.cpp.o
+[121/251] Building CXX object tests/CMakeFiles/tst_terminal.dir/tst_terminal.cpp.o
+[122/251] Automatic MOC for target tst_scrollbench
+[123/251] Automatic MOC for target tst_reconnect
+[124/251] Automatic MOC for target tst_tabs
+[125/251] Automatic MOC for target tst_groupui
+[126/251] Automatic MOC for target tst_update
+[127/251] Building CXX object app/CMakeFiles/zterminal.dir/zterminal_autogen/mocs_compilation.cpp.o
+[128/251] Automatic MOC for target tst_vaultshared
+[129/251] Automatic MOC for target tst_sessionorg
+[130/251] Building CXX object tests/CMakeFiles/tst_themefile.dir/tst_themefile_autogen/mocs_compilation.cpp.o
+[131/251] Automatic MOC for target tst_globalmenu
+[132/251] Automatic MOC for target tst_credprofiles
+[133/251] Building CXX object tests/CMakeFiles/tst_view.dir/tst_view_autogen/mocs_compilation.cpp.o
+[134/251] Building CXX object tests/CMakeFiles/tst_sessions.dir/TestEnvGuard.cpp.o
+[135/251] Building CXX object tests/CMakeFiles/tst_themefile.dir/TestEnvGuard.cpp.o
+[136/251] Building CXX object tests/CMakeFiles/tst_settings.dir/tst_settings_autogen/mocs_compilation.cpp.o
+[137/251] Building CXX object tests/CMakeFiles/tst_view.dir/TestEnvGuard.cpp.o
+[138/251] Building CXX object tests/CMakeFiles/tst_settings.dir/TestEnvGuard.cpp.o
+[139/251] Building CXX object tests/CMakeFiles/tst_sessionui.dir/tst_sessionui_autogen/mocs_compilation.cpp.o
+[140/251] Building CXX object tests/CMakeFiles/tst_sessions.dir/tst_sessions.cpp.o
+[141/251] Building CXX object tests/CMakeFiles/tst_sessionui.dir/TestEnvGuard.cpp.o
+[142/251] Building CXX object tests/CMakeFiles/tst_groups.dir/tst_groups_autogen/mocs_compilation.cpp.o
+[143/251] Building CXX object app/CMakeFiles/zterminal.dir/main.cpp.o
+[144/251] Building CXX object tests/CMakeFiles/tst_groups.dir/TestEnvGuard.cpp.o
+[145/251] Building CXX object tests/CMakeFiles/tst_restore.dir/tst_restore_autogen/mocs_compilation.cpp.o
+[146/251] Building CXX object tests/CMakeFiles/tst_themefile.dir/tst_themefile.cpp.o
+[147/251] Building CXX object tests/CMakeFiles/tst_settings.dir/tst_settings.cpp.o
+[148/251] Building CXX object tests/CMakeFiles/tst_serial.dir/tst_serial_autogen/mocs_compilation.cpp.o
+[149/251] Building CXX object tests/CMakeFiles/tst_restore.dir/TestEnvGuard.cpp.o
+[150/251] Building CXX object tests/CMakeFiles/tst_serial.dir/TestEnvGuard.cpp.o
+[151/251] Building CXX object tests/CMakeFiles/tst_serialui.dir/tst_serialui_autogen/mocs_compilation.cpp.o
+[152/251] Building CXX object tests/CMakeFiles/tst_view.dir/tst_view.cpp.o
+[153/251] Building CXX object tests/CMakeFiles/tst_serialui.dir/TestEnvGuard.cpp.o
+[154/251] Building CXX object tests/CMakeFiles/tst_vault.dir/tst_vault_autogen/mocs_compilation.cpp.o
+[155/251] Building CXX object tests/CMakeFiles/tst_groups.dir/tst_groups.cpp.o
+[156/251] Building CXX object tests/CMakeFiles/tst_vault.dir/TestEnvGuard.cpp.o
+[157/251] Building CXX object tests/CMakeFiles/tst_askpass.dir/tst_askpass_autogen/mocs_compilation.cpp.o
+[158/251] Building CXX object tests/CMakeFiles/tst_sessionui.dir/tst_sessionui.cpp.o
+[159/251] Building CXX object tests/CMakeFiles/tst_restore.dir/tst_restore.cpp.o
+[160/251] Building CXX object tests/CMakeFiles/tst_hardening.dir/tst_hardening_autogen/mocs_compilation.cpp.o
+[161/251] Building CXX object tests/CMakeFiles/tst_askpass.dir/TestEnvGuard.cpp.o
+[162/251] Building CXX object tests/CMakeFiles/tst_hardening.dir/TestEnvGuard.cpp.o
+[163/251] Building CXX object tests/CMakeFiles/tst_vaultui.dir/tst_vaultui_autogen/mocs_compilation.cpp.o
+[164/251] Building CXX object tests/CMakeFiles/tst_serial.dir/tst_serial.cpp.o
+[165/251] Building CXX object tests/CMakeFiles/tst_vaultui.dir/TestEnvGuard.cpp.o
+[166/251] Building CXX object tests/CMakeFiles/tst_sessionlog.dir/tst_sessionlog_autogen/mocs_compilation.cpp.o
+[167/251] Building CXX object tests/CMakeFiles/tst_serialui.dir/tst_serialui.cpp.o
+[168/251] Building CXX object tests/CMakeFiles/tst_sessionlog.dir/TestEnvGuard.cpp.o
+[169/251] Building CXX object tests/CMakeFiles/tst_logui.dir/tst_logui_autogen/mocs_compilation.cpp.o
+[170/251] Building CXX object tests/CMakeFiles/tst_askpass.dir/tst_askpass.cpp.o
+[171/251] Building CXX object tests/CMakeFiles/tst_hardening.dir/tst_hardening.cpp.o
+[172/251] Building CXX object tests/CMakeFiles/tst_pasteguard.dir/tst_pasteguard_autogen/mocs_compilation.cpp.o
+[173/251] Building CXX object tests/CMakeFiles/tst_vault.dir/tst_vault.cpp.o
+[174/251] Building CXX object tests/CMakeFiles/tst_logui.dir/TestEnvGuard.cpp.o
+[175/251] Building CXX object tests/CMakeFiles/tst_safepaste.dir/tst_safepaste_autogen/mocs_compilation.cpp.o
+[176/251] Building CXX object tests/CMakeFiles/tst_pasteguard.dir/TestEnvGuard.cpp.o
+[177/251] Building CXX object tests/CMakeFiles/tst_safepaste.dir/TestEnvGuard.cpp.o
+[178/251] Building CXX object tests/CMakeFiles/tst_scrollback.dir/tst_scrollback_autogen/mocs_compilation.cpp.o
+[179/251] Building CXX object tests/CMakeFiles/tst_sessionlog.dir/tst_sessionlog.cpp.o
+[180/251] Building CXX object tests/CMakeFiles/tst_scrollback.dir/TestEnvGuard.cpp.o
+[181/251] Building CXX object tests/CMakeFiles/tst_find.dir/tst_find_autogen/mocs_compilation.cpp.o
+[182/251] Building CXX object tests/CMakeFiles/tst_vaultui.dir/tst_vaultui.cpp.o
+[183/251] Building CXX object tests/CMakeFiles/tst_find.dir/TestEnvGuard.cpp.o
+[184/251] Building CXX object tests/CMakeFiles/tst_scrollbench.dir/tst_scrollbench_autogen/mocs_compilation.cpp.o
+[185/251] Building CXX object tests/CMakeFiles/tst_logui.dir/tst_logui.cpp.o
+[186/251] Building CXX object tests/CMakeFiles/tst_pasteguard.dir/tst_pasteguard.cpp.o
+[187/251] Building CXX object tests/CMakeFiles/tst_reconnect.dir/tst_reconnect_autogen/mocs_compilation.cpp.o
+[188/251] Building CXX object tests/CMakeFiles/tst_scrollbench.dir/TestEnvGuard.cpp.o
+[189/251] Building CXX object tests/CMakeFiles/tst_reconnect.dir/TestEnvGuard.cpp.o
+[190/251] Building CXX object tests/CMakeFiles/tst_minisign.dir/tst_minisign_autogen/mocs_compilation.cpp.o
+[191/251] Building CXX object tests/CMakeFiles/tst_scrollback.dir/tst_scrollback.cpp.o
+[192/251] Building CXX object tests/CMakeFiles/tst_minisign.dir/TestEnvGuard.cpp.o
+[193/251] Building CXX object tests/CMakeFiles/tst_update.dir/tst_update_autogen/mocs_compilation.cpp.o
+[194/251] Building CXX object tests/CMakeFiles/tst_safepaste.dir/tst_safepaste.cpp.o
+[195/251] Building CXX object tests/CMakeFiles/tst_find.dir/tst_find.cpp.o
+[196/251] Building CXX object tests/CMakeFiles/tst_tabs.dir/tst_tabs_autogen/mocs_compilation.cpp.o
+[197/251] Building CXX object tests/CMakeFiles/tst_update.dir/TestEnvGuard.cpp.o
+[198/251] Building CXX object tests/CMakeFiles/tst_scrollbench.dir/tst_scrollbench.cpp.o
+[199/251] Building CXX object tests/CMakeFiles/tst_groupui.dir/tst_groupui_autogen/mocs_compilation.cpp.o
+[200/251] Building CXX object tests/CMakeFiles/tst_tabs.dir/TestEnvGuard.cpp.o
+[201/251] Building CXX object tests/CMakeFiles/tst_minisign.dir/tst_minisign.cpp.o
+[202/251] Building CXX object tests/CMakeFiles/tst_vaultshared.dir/tst_vaultshared_autogen/mocs_compilation.cpp.o
+[203/251] Building CXX object tests/CMakeFiles/tst_groupui.dir/TestEnvGuard.cpp.o
+[204/251] Building CXX object tests/CMakeFiles/tst_vaultshared.dir/TestEnvGuard.cpp.o
+[205/251] Building CXX object tests/CMakeFiles/tst_sessionorg.dir/tst_sessionorg_autogen/mocs_compilation.cpp.o
+[206/251] Building CXX object tests/CMakeFiles/tst_reconnect.dir/tst_reconnect.cpp.o
+[207/251] Building CXX object tests/CMakeFiles/tst_sessionorg.dir/TestEnvGuard.cpp.o
+[208/251] Building CXX object tests/CMakeFiles/tst_credprofiles.dir/tst_credprofiles_autogen/mocs_compilation.cpp.o
+[209/251] Building CXX object tests/CMakeFiles/tst_tabs.dir/tst_tabs.cpp.o
+[210/251] Building CXX object tests/CMakeFiles/tst_credprofiles.dir/TestEnvGuard.cpp.o
+[211/251] Building CXX object tests/CMakeFiles/tst_globalmenu.dir/tst_globalmenu_autogen/mocs_compilation.cpp.o
+[212/251] Building CXX object tests/CMakeFiles/tst_vaultshared.dir/tst_vaultshared.cpp.o
+[213/251] Linking CXX executable app/zterminal
+[214/251] Linking CXX executable tests/tst_terminal
+[215/251] Linking CXX executable tests/tst_selection
+[216/251] Linking CXX executable tests/tst_pty
+[217/251] Linking CXX executable tests/tst_misc
+[218/251] Linking CXX executable tests/tst_themefile
+[219/251] Building CXX object tests/CMakeFiles/tst_sessionorg.dir/tst_sessionorg.cpp.o
+[220/251] Linking CXX executable tests/tst_view
+[221/251] Linking CXX executable tests/tst_settings
+[222/251] Linking CXX executable tests/tst_sessions
+[223/251] Building CXX object tests/CMakeFiles/tst_update.dir/tst_update.cpp.o
+[224/251] Linking CXX executable tests/tst_sessionui
+[225/251] Linking CXX executable tests/tst_groups
+[226/251] Linking CXX executable tests/tst_restore
+[227/251] Linking CXX executable tests/tst_serial
+[228/251] Linking CXX executable tests/tst_serialui
+[229/251] Building CXX object tests/CMakeFiles/tst_groupui.dir/tst_groupui.cpp.o
+[230/251] Linking CXX executable tests/tst_vault
+[231/251] Linking CXX executable tests/tst_askpass
+[232/251] Linking CXX executable tests/tst_hardening
+[233/251] Linking CXX executable tests/tst_sessionlog
+[234/251] Linking CXX executable tests/tst_vaultui
+[235/251] Linking CXX executable tests/tst_logui
+[236/251] Linking CXX executable tests/tst_pasteguard
+[237/251] Linking CXX executable tests/tst_scrollback
+[238/251] Linking CXX executable tests/tst_safepaste
+[239/251] Linking CXX executable tests/tst_find
+[240/251] Linking CXX executable tests/tst_scrollbench
+[241/251] Building CXX object tests/CMakeFiles/tst_globalmenu.dir/tst_globalmenu.cpp.o
+[242/251] Linking CXX executable tests/tst_minisign
+[243/251] Linking CXX executable tests/tst_reconnect
+[244/251] Linking CXX executable tests/tst_update
+[245/251] Linking CXX executable tests/tst_tabs
+[246/251] Linking CXX executable tests/tst_groupui
+[247/251] Linking CXX executable tests/tst_vaultshared
+[248/251] Linking CXX executable tests/tst_sessionorg
+[249/251] Linking CXX executable tests/tst_globalmenu
+[250/251] Building CXX object tests/CMakeFiles/tst_credprofiles.dir/tst_credprofiles.cpp.o
+[251/251] Linking CXX executable tests/tst_credprofiles
