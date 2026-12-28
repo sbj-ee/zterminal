@@ -511,6 +511,18 @@ bool AskpassServer::sendPending()
             if (!m_writeTimer->isActive()) {
                 m_writeTimer->start(m_writeTimeoutMs);
             }
+            // A later writable notification is not guaranteed on every platform
+            // (macOS dropped a reading peer after a partial Unix-socket send).
+            // Retry on a short timer as well; the deadline still drops a peer
+            // that never reads.
+            if (!m_writeRetryTimer) {
+                m_writeRetryTimer = new QTimer(this);
+                m_writeRetryTimer->setInterval(20);
+                connect(m_writeRetryTimer, &QTimer::timeout, this, [this]() { sendPending(); });
+            }
+            if (!m_writeRetryTimer->isActive()) {
+                m_writeRetryTimer->start();
+            }
             return false;
         }
         if (w <= 0) {
@@ -534,6 +546,9 @@ void AskpassServer::closeClient()
     }
     if (m_writeTimer) {
         m_writeTimer->stop();
+    }
+    if (m_writeRetryTimer) {
+        m_writeRetryTimer->stop();
     }
     if (m_clientFd >= 0) {
         ::close(m_clientFd);

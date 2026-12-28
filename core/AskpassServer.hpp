@@ -125,6 +125,7 @@ private:
     std::size_t m_sent = 0;
     QSocketNotifier *m_writeNotifier = nullptr;
     QTimer *m_writeTimer = nullptr;
+    QTimer *m_writeRetryTimer = nullptr; // retries a partial send if the write notifier stays quiet
     int m_writeTimeoutMs = 2000;
     int m_sendBufferForTests = 0;
 };
