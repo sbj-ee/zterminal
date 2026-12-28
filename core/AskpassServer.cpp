@@ -10,6 +10,7 @@
 #include <QSocketNotifier>
 #include <QTimer>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 
@@ -486,9 +487,13 @@ bool AskpassServer::sendPending()
     const std::size_t size = m_secret.size();
     while (m_sent < size) {
 #if defined(MSG_NOSIGNAL)
-        const ssize_t w = ::send(fd, m_secret.data() + m_sent, size - m_sent, MSG_NOSIGNAL);
+        // Send in small pieces. macOS delivered only 64 KiB of a 256 KiB
+        // secret to a reading peer and then hit the write deadline.
+        const std::size_t chunk = std::min<std::size_t>(size - m_sent, 4096);
+        const ssize_t w = ::send(fd, m_secret.data() + m_sent, chunk, MSG_NOSIGNAL);
 #else
-        const ssize_t w = ::send(fd, m_secret.data() + m_sent, size - m_sent, 0);
+        const std::size_t chunk = std::min<std::size_t>(size - m_sent, 4096);
+        const ssize_t w = ::send(fd, m_secret.data() + m_sent, chunk, 0);
 #endif
         if (w < 0 && errno == EINTR) {
             continue;
@@ -530,6 +535,11 @@ bool AskpassServer::sendPending()
             return false;
         }
         m_sent += std::size_t(w);
+        // The deadline means the peer stopped reading, not that the whole
+        // secret must fit in one burst. Progress restarts the idle timer.
+        if (m_writeTimer && m_writeTimer->isActive()) {
+            m_writeTimer->start(m_writeTimeoutMs);
+        }
     }
     closeClient();
     shutdown(); // one shot: wipe, close, unlink
