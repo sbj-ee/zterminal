@@ -8,6 +8,15 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.13.3 — 2026-12-27
+
+### Changed
+- **Faster terminal painting.** The terminal view now redraws only the columns a repaint touches, plus one cell on each side for glyphs that spill past their cell, and it starts one column earlier when the repaint begins on the right half of a double-width character (before, that half could be left erased). Neighbouring cells with the same background colour are filled together when that paints the same pixels, and the font is changed only when bold or italic changes. Runs of printable ASCII with the same style and colour and no underline or strike-through are drawn as one string, but only when a check made on each font change shows the font draws them exactly as cell by cell (fonts with ligatures, such as Fira Code, keep drawing cell by cell). Cells are read into a reused row buffer, so painting no longer allocates a string per cell. Output is pixel-identical to 1.13.2. On a 40x160 grid, a full repaint of plain text went from about 9.7 ms to 2.1 ms, of mixed styles from about 11.4 ms to 7.0 ms, and a one-cell repaint from about 0.5 ms to 0.2 ms.
+- **Sessions dialog split into smaller widgets.** `SessionDialog.cpp` (about 1,800 lines) now builds its saved-sessions sidebar and its SSH, serial and appearance sections from `SessionTreeWidget`, `SshSettingsWidget`, `SerialSettingsWidget` and `AppearanceSettingsWidget`. The layout, shortcuts, tab order, widget names and behaviour are unchanged.
+
+### Tests
+- `tst_view`: partial repaints of every column and row, including rects that start mid-cell and on the right half of a wide character, match a full repaint across three fonts and three sizes; styled runs, selection and Find highlights are checked, including after single-cell repaints.
+
 ## 1.13.2 — 2026-12-27
 
 ### Fixed

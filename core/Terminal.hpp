@@ -68,6 +68,9 @@ public:
     void reset(); // RIS-like hard reset of the screen state (scrollback kept)
 
     Cell cell(int absLine, int col) const;
+    // Same as cell(), but reuses `out` (and its text buffer's allocation), so a
+    // renderer walking a row cell by cell doesn't allocate a QString per cell.
+    void cell(int absLine, int col, Cell &out) const;
     // Text of [startCol, endCol) of a line; endCol < 0 means to the end of the line
     // with trailing blanks trimmed. With keepPrintedSpaces, only cells nothing was
     // ever written to (or that were erased) are trimmed; spaces the program
@@ -164,6 +167,7 @@ private:
     static void cbOutput(const char *s, size_t len, void *user);
 
     Cell convert(const VTermScreenCell &c) const;
+    void convert(const VTermScreenCell &c, Cell &out) const;
     QRgb resolve(const VTermColor &c, bool isFg) const;
     void applySchemeToVterm();
     void applyDefaultCursorStyle();
