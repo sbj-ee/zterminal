@@ -15,6 +15,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <cstring>
+#include <fcntl.h>
 #include <QElapsedTimer>
 #include <QTimer>
 #include <unistd.h>
@@ -365,7 +366,9 @@ private slots:
         QSignalSpy rejected(&srv, &AskpassServer::rejected);
 
         const QByteArray path = QFile::encodeName(srv.socketPath());
-        const int c = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        const int c = ::socket(AF_UNIX, SOCK_STREAM, 0);
+        QVERIFY(c >= 0);
+        ::fcntl(c, F_SETFD, FD_CLOEXEC); // SOCK_CLOEXEC is not portable (macOS)
         QVERIFY(c >= 0);
         sockaddr_un addr {};
         addr.sun_family = AF_UNIX;
@@ -388,7 +391,9 @@ private slots:
 
         // The real helper is still served afterwards.
         srv.setSendBufferForTests(0);
-        const int c2 = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        const int c2 = ::socket(AF_UNIX, SOCK_STREAM, 0);
+        QVERIFY(c2 >= 0);
+        ::fcntl(c2, F_SETFD, FD_CLOEXEC); // SOCK_CLOEXEC is not portable (macOS)
         QVERIFY(c2 >= 0);
         QCOMPARE(::connect(c2, reinterpret_cast<sockaddr *>(&addr), sizeof addr), 0);
         QByteArray got;

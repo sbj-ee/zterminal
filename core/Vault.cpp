@@ -457,18 +457,10 @@ bool Vault::writeWith(const Header &hIn, const SecureBuffer &key, const std::map
     // Remember the errno of the first failing step, read right after that
     // call: a successful call may leave an older, unrelated errno in place,
     // so errno is only read when the call just failed.
-    int savedErrno = 0;
     errno = 0;
-    bool ok = ::fchmod(fd, 0600) == 0;
-    if (!ok) {
-        savedErrno = errno;
-    } else if (!writeAll(fd, file.data(), file.size())) {
-        ok = false;
-        savedErrno = errno;
-    } else if (::fsync(fd) != 0) {
-        ok = false;
-        savedErrno = errno;
-    }
+    // writeAll leaves errno set when it fails.
+    bool ok = ::fchmod(fd, 0600) == 0 && writeAll(fd, file.data(), file.size()) && ::fsync(fd) == 0;
+    int savedErrno = ok ? 0 : errno;
     if (::close(fd) != 0 && ok) {
         ok = false;
         savedErrno = errno;
