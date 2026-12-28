@@ -55,6 +55,11 @@ private:
     QPointer<QNetworkReply> m_reply;
     QUrl m_url;
     int m_timeoutMs = 5000;
+    bool m_apiTooLarge = false;
+
+public:
+    // Largest release listing (API JSON) accepted.
+    static constexpr qint64 kMaxApiBytes = 2 * 1024 * 1024;
 };
 
 // Downloads a release's SHA256SUMS, SHA256SUMS.minisig and package into
@@ -88,6 +93,8 @@ private:
     void onReadyRead();
     void onFinished();
     void fail(const QString &error);
+    qint64 sizeCap() const; // for the asset being downloaded
+    bool exceedsCap(qint64 incoming) const;
 
     QNetworkAccessManager *m_nam;
     QPointer<QNetworkReply> m_reply;
@@ -104,6 +111,12 @@ private:
     int m_stage = 0;   // 0 idle, 1 SHA256SUMS, 2 SHA256SUMS.minisig, 3 package
     int m_stallMs = 30000;
     bool m_cancelled = false;
+    bool m_tooLarge = false;
+
+public:
+    // Size limits: SHA256SUMS and its signature are tiny; packages are tens of MiB.
+    static constexpr qint64 kMaxSumsBytes = 256 * 1024;
+    static constexpr qint64 kMaxPackageBytes = 256 * 1024 * 1024;
 };
 
 } // namespace zterminal

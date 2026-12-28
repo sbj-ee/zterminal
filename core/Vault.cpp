@@ -1,6 +1,5 @@
 #include "Vault.hpp"
 
-#include <atomic>
 #include <chrono>
 #include <thread>
 
@@ -455,15 +454,25 @@ bool Vault::writeWith(const Header &hIn, const SecureBuffer &key, const std::map
     if (fd < 0) {
         return fail(QStringLiteral("Cannot create a temporary file in %1: %2").arg(dir, QString::fromLocal8Bit(std::strerror(errno))));
     }
+    // Remember the errno of the first failing step, read right after that
+    // call: a successful call may leave an older, unrelated errno in place,
+    // so errno is only read when the call just failed.
+    errno = 0;
+    // writeAll leaves errno set when it fails.
     bool ok = ::fchmod(fd, 0600) == 0 && writeAll(fd, file.data(), file.size()) && ::fsync(fd) == 0;
-    const int savedErrno = errno;
-    ok = (::close(fd) == 0) && ok;
-    if (ok) {
-        ok = ::rename(tmpl.constData(), QFile::encodeName(m_path).constData()) == 0;
+    int savedErrno = ok ? 0 : errno;
+    if (::close(fd) != 0 && ok) {
+        ok = false;
+        savedErrno = errno;
+    }
+    if (ok && ::rename(tmpl.constData(), QFile::encodeName(m_path).constData()) != 0) {
+        ok = false;
+        savedErrno = errno;
     }
     if (!ok) {
-        ::unlink(tmpl.constData());
-        return fail(QStringLiteral("Cannot write the vault: %1").arg(QString::fromLocal8Bit(std::strerror(savedErrno ? savedErrno : errno))));
+        ::unlink(tmpl.constData()); // may change errno: savedErrno is already known
+        return fail(QStringLiteral("Cannot write the vault: %1")
+                        .arg(QString::fromLocal8Bit(std::strerror(savedErrno != 0 ? savedErrno : EIO))));
     }
     const int dfd = ::open(QFile::encodeName(dir).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (dfd >= 0) {

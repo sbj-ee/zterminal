@@ -316,6 +316,7 @@ SessionWidget::~SessionWidget()
 
 void SessionWidget::shutdown()
 {
+    ++m_startGeneration; // a start still waiting for ssh -G must not launch
     m_reconnect->cancel();
     m_deviceWatch->stop();
     m_stable->stop();
@@ -592,6 +593,7 @@ SessionWidget::Launch SessionWidget::launchCommand() const
 
 void SessionWidget::startSession(StartMode mode)
 {
+    ++m_startGeneration; // supersede a start still waiting for ssh -G
     if (m_saved && m_saved->autoLog && !m_log->isActive()) {
         QString err;
         if (!startLogging(&err)) {
@@ -633,7 +635,7 @@ void SessionWidget::startSession(StartMode mode)
     }
     const QSize grid(m_view->gridCols(), m_view->gridRows());
     SessionConfig effectiveSsh;
-    const QStringList env = prepareStoredPasswordFor(!m_autoAttempt && mode == StartMode::Interactive, &effectiveSsh);
+    prepareStoredPasswordFor(!m_autoAttempt && mode == StartMode::Interactive, &effectiveSsh);
     QString program = l.program;
     QStringList args = l.args;
     if (m_saved && m_saved->type == SessionConfig::Type::Ssh && !effectiveSsh.host.isEmpty()
@@ -644,12 +646,46 @@ void SessionWidget::startSession(StartMode mode)
             args = cmd.args;
         }
     }
+    if (m_askpass) {
+        // Ask ssh (ssh -G) what it will really connect to, without blocking
+        // the UI; the process starts once that answer (or the fallback) is in.
+        AskpassServer *server = m_askpass;
+        const quint64 generation = ++m_startGeneration;
+        const SessionConfig activeCfg = effectiveSsh.host.isEmpty() && m_saved ? *m_saved : effectiveSsh;
+        AskpassTarget fallback;
+        fallback.user = activeCfg.user;
+        fallback.host = activeCfg.host;
+        fallback.viaJump = !activeCfg.jumpHost.isEmpty()
+            || activeCfg.extraArgs.contains(QLatin1String("proxyjump"), Qt::CaseInsensitive)
+            || activeCfg.extraArgs.contains(QLatin1String("proxycommand"), Qt::CaseInsensitive)
+            || QProcess::splitCommand(activeCfg.extraArgs).contains(QStringLiteral("-J"));
+        const SshCommand cmd = buildSshCommand(activeCfg);
+        auto launch = [this, server, generation, program, args, grid, label = l.program](const AskpassTarget &t) {
+            if (generation != m_startGeneration || m_askpass != server) {
+                return; // superseded by a newer start, or the tab was shut down
+            }
+            server->setTarget(t);
+            launchPty(program, args, grid, server->sshEnvironment(m_askpassHelper), label);
+        };
+        if (cmd.ok()) {
+            AskpassServer::resolveTargetAsync(this, cmd.program, cmd.args, fallback, launch);
+        } else {
+            launch(fallback);
+        }
+        return;
+    }
+    launchPty(program, args, grid, {}, l.program);
+}
+
+void SessionWidget::launchPty(const QString &program, const QStringList &args, const QSize &grid, const QStringList &env,
+                              const QString &label)
+{
     m_ptyTail.clear();
     setNeedsInput(false);
     m_userStop = false;
     if (!m_pty->start(program, args, grid.height(), grid.width(), env)) {
         m_term->feed(QStringLiteral("\x1b[31mzterminal: could not start %1: %2\x1b[0m\r\n")
-                         .arg(l.program.isEmpty() ? Pty::defaultShell() : l.program, m_pty->errorString())
+                         .arg(label.isEmpty() ? Pty::defaultShell() : label, m_pty->errorString())
                          .toUtf8());
         delete m_askpass;
         m_askpass = nullptr;
@@ -767,18 +803,11 @@ QStringList SessionWidget::prepareStoredPasswordFor(bool mayPrompt, SessionConfi
                  ? QStringLiteral("credential profile password sent once; if it is rejected, ssh asks here")
                  : QStringLiteral("stored password sent once; if it is rejected, ssh asks here"));
     });
-    // Tell the helper which prompt is the target's, so a jump host (-J) never
-    // gets this password (askpass/askpass_policy.h).
-    AskpassTarget fallback;
-    fallback.user = activeCfg.user;
-    fallback.host = activeCfg.host;
-    fallback.viaJump = !activeCfg.jumpHost.isEmpty()
-        || activeCfg.extraArgs.contains(QLatin1String("proxyjump"), Qt::CaseInsensitive)
-        || activeCfg.extraArgs.contains(QLatin1String("proxycommand"), Qt::CaseInsensitive)
-        || QProcess::splitCommand(activeCfg.extraArgs).contains(QStringLiteral("-J"));
-    const SshCommand cmd = buildSshCommand(activeCfg);
-    m_askpass->setTarget(cmd.ok() ? AskpassServer::resolveTarget(cmd.program, cmd.args, fallback) : fallback);
-    return m_askpass->sshEnvironment(helper);
+    // Which prompt is the target's (so a jump host (-J) never gets this
+    // password, askpass/askpass_policy.h) is resolved by startSession(),
+    // asynchronously, before ssh starts.
+    m_askpassHelper = helper;
+    return {};
 }
 
 namespace {

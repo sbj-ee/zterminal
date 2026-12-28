@@ -8,6 +8,22 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.13.2 — 2026-12-27
+
+### Fixed
+- **Hardening from a code review.**
+  - Vault: when saving the vault fails, the error message now names the step that failed. Before, it could show an unrelated error left over from an earlier call.
+  - SSH options: the value of `-o HostName=...`, `-o User=...` and `-o Port=...` is unquoted the way ssh does it, including single quotes and backslash escapes. The stored-password binding now matches the target ssh really connects to when the value is written as `'...'`.
+  - Program clipboard writes (OSC 52): bidirectional controls, zero-width and other invisible format characters, and Unicode tag characters are removed from the text, as they are for titles and pastes. Target `s` (select) now sets the selection instead of the clipboard. Terminal > Reset drops a clipboard write or title that was still arriving.
+- **No blocking on the UI thread.**
+  - Closing a session no longer waits up to half a second for the child to exit. The child is stopped and reaped in the background, and is killed if it ignores the hangup.
+  - The stored password is handed to `zterminal-askpass` without blocking. A peer that connects and never reads is dropped after 2 seconds, and the real helper can still connect.
+  - `ssh -G`, which finds the real target for the stored password, now runs without blocking the window. ssh starts once it answers.
+
+### Changed
+- Update checks and downloads have size limits: 2 MiB for GitHub's release listing, 256 KiB for `SHA256SUMS` and its signature, and 256 MiB for a package. A larger response is stopped, any partial file is removed, and nothing is installed.
+- `sessionFromSshArgs()` keeps writing a literal `"` as `"""`, which is how `QProcess::splitCommand()` reads it. A comment and round-trip tests now record that.
+
 ## 1.13.1 — 2026-12-27
 
 ### Fixed
