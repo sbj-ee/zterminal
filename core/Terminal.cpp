@@ -292,6 +292,11 @@ void Terminal::reset()
     vterm_screen_reset(m_screen, 1);
     applyDefaultCursorStyle();
     m_title.clear();
+    m_titleBuf.clear();
+    // A clipboard write (OSC 52) that was still arriving is dropped too.
+    m_osc52Buf = QByteArray();
+    m_osc52Active = false;
+    m_osc52TooLarge = false;
     m_mouseMode = VTERM_PROP_MOUSE_NONE;
     m_altScreen = false;
     m_cursorVisible = true;
@@ -477,6 +482,22 @@ bool isBidiControl(char32_t u)
 {
     return u == 0x061c || u == 0x200e || u == 0x200f || (u >= 0x202a && u <= 0x202e) || (u >= 0x2066 && u <= 0x2069);
 }
+
+// Invisible and format characters that PasteGuard flags in pasted text:
+// zero-width and directional marks, bidi embeddings, overrides and isolates,
+// fillers, variation selectors, the BOM, and the Unicode tag characters
+// (which can hide a whole ASCII message).
+bool isInvisibleFormat(char32_t u)
+{
+    if (u < 0x00ad) {
+        return false;
+    }
+    return u == 0x00ad || u == 0x034f || u == 0x061c || u == 0x115f || u == 0x1160 || u == 0x17b4 || u == 0x17b5
+        || (u >= 0x180b && u <= 0x180f) || (u >= 0x200b && u <= 0x200f) || u == 0x2028 || u == 0x2029
+        || (u >= 0x202a && u <= 0x202e) || (u >= 0x2060 && u <= 0x206f) || u == 0x3164 || u == 0xffa0
+        || (u >= 0xfe00 && u <= 0xfe0f) || u == 0xfeff || (u >= 0xfff9 && u <= 0xfffb)
+        || (u >= 0x1d173 && u <= 0x1d17a) || (u >= 0xe0000 && u <= 0xe007f) || (u >= 0xe0100 && u <= 0xe01ef);
+}
 } // namespace
 
 QByteArray Terminal::preparePasteBytes(const QString &text)
@@ -651,8 +672,11 @@ void Terminal::finishClipboardWrite()
         return;
     }
     const QByteArray targets = request.left(sep);
-    const bool clipboard = targets.isEmpty() || targets.contains('c') || targets.contains('s');
-    const bool primary = targets.contains('p');
+    // OSC 52 targets: 'c' is the clipboard, 'p' (primary) and 's' (select,
+    // the selection) are the selection; no target at all means the clipboard
+    // (what tmux sends). Cut buffers ('0'-'7') and 'q' don't exist here.
+    const bool clipboard = targets.isEmpty() || targets.contains('c');
+    const bool primary = targets.contains('p') || targets.contains('s');
     if (!clipboard && !primary) {
         return; // cut buffers and the secondary selection don't exist here
     }
@@ -668,9 +692,19 @@ void Terminal::finishClipboardWrite()
     if (!(*decoded).isValidUtf8()) {
         return;
     }
-    QString text = QString::fromUtf8(*decoded);
-    // Other programs paste this too, and may not filter escape sequences.
-    text.removeIf([](QChar c) { return c != QLatin1Char('\n') && isPasteControl(c.unicode()); });
+    const QString decodedText = QString::fromUtf8(*decoded);
+    // Other programs paste this too, and may not filter escape sequences or
+    // invisible characters. Work on code points, so characters beyond the BMP
+    // (the Unicode tag characters, U+E0000-U+E007F) are seen whole.
+    QString text;
+    text.reserve(decodedText.size());
+    for (const char32_t u : decodedText.toUcs4()) {
+        const bool keepWhitespace = u == U'\n' || u == U'\t' || u == U'\r';
+        if (!keepWhitespace && (isPasteControl(u) || isInvisibleFormat(u))) {
+            continue;
+        }
+        text += QString::fromUcs4(&u, 1);
+    }
     if (!text.isEmpty()) {
         emit clipboardWriteRequested(text, clipboard, primary);
     }

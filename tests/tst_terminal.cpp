@@ -825,6 +825,62 @@ private slots:
         t.setDefaultCursorStyle(99, true); // out of range -> built-in default shape
         QCOMPARE(t.cursorShape(), int(Terminal::kDefaultCursorShape));
     }
+
+    void clipboardWriteStripsInvisibleCharacters()
+    {
+        Terminal t(5, 20);
+        t.setClipboardWriteEnabled(true);
+        QSignalSpy spy(&t, &Terminal::clipboardWriteRequested);
+        // bidi override U+202E, isolate U+2066, zero-width space U+200B,
+        // tag character U+E0041, BOM, plus kept tab / CR / LF.
+        const QString payload = QStringLiteral("a\u202Eb\u2066c\u200Bd") + QString::fromUcs4(U"\U000E0041")
+            + QStringLiteral("\uFEFFe\tf\r\ng");
+        t.feed("\x1b]52;c;" + payload.toUtf8().toBase64() + "\x07");
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("abcde\tf\r\ng"));
+        // Only invisible characters: nothing is written.
+        const QString hidden = QString(QChar(0x202E)) + QString::fromUcs4(U"\U000E0041");
+        t.feed("\x1b]52;c;" + hidden.toUtf8().toBase64() + "\x07");
+        QCOMPARE(spy.count(), 1);
+    }
+
+    void clipboardWriteSelectTargetGoesToSelection()
+    {
+        Terminal t(5, 20);
+        t.setClipboardWriteEnabled(true);
+        QSignalSpy spy(&t, &Terminal::clipboardWriteRequested);
+        t.feed("\x1b]52;s;aGk=\x07");
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(1).toBool(), false); // not the clipboard
+        QCOMPARE(spy.at(0).at(2).toBool(), true);  // the selection
+        t.feed("\x1b]52;sc;aGk=\x07");
+        QCOMPARE(spy.count(), 2);
+        QCOMPARE(spy.at(1).at(1).toBool(), true);
+        QCOMPARE(spy.at(1).at(2).toBool(), true);
+        t.feed("\x1b]52;c;aGk=\x07");
+        QCOMPARE(spy.count(), 3);
+        QCOMPARE(spy.at(2).at(1).toBool(), true);
+        QCOMPARE(spy.at(2).at(2).toBool(), false);
+    }
+
+    void resetDropsPendingClipboardWriteAndTitle()
+    {
+        Terminal t(5, 20);
+        t.setClipboardWriteEnabled(true);
+        QSignalSpy spy(&t, &Terminal::clipboardWriteRequested);
+        // Partial OSC 52 and partial title, then Terminal > Reset.
+        t.feed("\x1b]52;c;aG");
+        t.feed("\x1b]0;partial");
+        t.reset();
+        t.feed("k=\x07");
+        t.feed("\x07");
+        QCOMPARE(spy.count(), 0);
+        QVERIFY(!t.title().contains(QStringLiteral("partial")));
+        // Afterwards a complete write still works.
+        t.feed("\x1b]52;c;aGk=\x07");
+        QCOMPARE(spy.count(), 1);
+    }
+
 };
 
 QTEST_GUILESS_MAIN(TstTerminal)

@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QProcess>
 #include <QTest>
 
 using namespace zterminal;
@@ -806,6 +807,69 @@ private slots:
         QVERIFY(n.endsWith(QStringLiteral(".json")));
         QCOMPARE(n.size(), QStringLiteral("zterminal-sessions-YYYYMMDD.json").size());
     }
+
+    // sessionFromSshArgs() stores extra arguments as one splitCommand() string.
+    // splitCommand() has no backslash escapes; a literal '"' is written as """.
+    void adHocSshArgsRoundTrip_data()
+    {
+        QTest::addColumn<QString>("value");
+        QTest::newRow("double quote") << QStringLiteral("SetEnv=A=\"b\"");
+        QTest::newRow("quote and spaces") << QStringLiteral("SetEnv=A=\"b c\" d");
+        QTest::newRow("only quotes") << QStringLiteral("\"\"\"");
+        QTest::newRow("backslash") << QStringLiteral("SetEnv=A=b\\c");
+        QTest::newRow("backslash before quote") << QStringLiteral("SetEnv=A=b\\\"c");
+        QTest::newRow("trailing backslash") << QStringLiteral("SetEnv=A=b\\");
+        QTest::newRow("backslash space") << QStringLiteral("SetEnv=A=b\\ c");
+        QTest::newRow("single quotes and spaces") << QStringLiteral("HostName='x y'");
+        QTest::newRow("spaces") << QStringLiteral("ProxyJump none");
+    }
+
+    void adHocSshArgsRoundTrip()
+    {
+        QFETCH(QString, value);
+        QString why;
+        const auto s = sessionFromSshArgs({QStringLiteral("-o"), value, QStringLiteral("-b"), value, QStringLiteral("sw1.example.com")}, &why);
+        QVERIFY2(s, qPrintable(why));
+        const QStringList split = QProcess::splitCommand(s->extraArgs);
+        QCOMPARE(split, (QStringList{QStringLiteral("-o"), value, QStringLiteral("-b"), value}));
+        const SshCommand c = buildSshCommand(*s);
+        QVERIFY2(c.ok(), qPrintable(c.error));
+        QVERIFY(c.args.contains(value));
+        QCOMPARE(c.args.count(value), 2);
+    }
+
+    // "-o Keyword=Value" values are unquoted the way ssh (argv_split) does.
+    void sshConfigOptionQuoting_data()
+    {
+        QTest::addColumn<QString>("extra");
+        QTest::addColumn<QString>("target");
+        const QString base = QStringLiteral("admin@core-sw1:22");
+        Q_UNUSED(base);
+        QTest::newRow("single-quoted HostName") << QStringLiteral("-o HostName='h1.example.com'") << QStringLiteral("admin@h1.example.com:22");
+        QTest::newRow("double-quoted HostName") << QStringLiteral("-o 'HostName=\"h2.example.com\"'") << QStringLiteral("admin@core-sw1:22");
+        QTest::newRow("double-quoted HostName 2") << QStringLiteral("-o \"HostName=h2.example.com\"") << QStringLiteral("admin@h2.example.com:22");
+        QTest::newRow("single-quoted User") << QStringLiteral("-o User='root'") << QStringLiteral("root@core-sw1:22");
+        QTest::newRow("single-quoted Port") << QStringLiteral("-o \"Port='2222'\"") << QStringLiteral("admin@core-sw1:2222");
+        QTest::newRow("quoted pieces") << QStringLiteral("-o \"HostName=\"\"\"h3\"\"\".example.com\"") << QStringLiteral("admin@h3.example.com:22");
+        QTest::newRow("escaped space") << QStringLiteral("-o \"HostName=h4\\\\ x.example.com\"") << (QStringLiteral("admin@h4") + QChar(0x5c) + QStringLiteral(" x.example.com:22"));
+        QTest::newRow("escaped backslash") << QStringLiteral("-o HostName=h5\\\\x") << QStringLiteral("admin@h5\\x:22");
+        QTest::newRow("spaces around =") << QStringLiteral("-o \"HostName = 'h6.example.com'\"") << QStringLiteral("admin@h6.example.com:22");
+    }
+
+    void sshConfigOptionQuoting()
+    {
+        QFETCH(QString, extra);
+        QFETCH(QString, target);
+        SessionConfig s;
+        s.type = SessionConfig::Type::Ssh;
+        s.host = QStringLiteral("core-sw1");
+        s.user = QStringLiteral("admin");
+        s.port = 22;
+        s.extraArgs = extra;
+        QCOMPARE(effectiveSshTarget(s).toString(), target);
+        QCOMPARE(vaultBindingFor(s), QStringLiteral("ssh:") + target);
+    }
+
 };
 
 QTEST_GUILESS_MAIN(TstSessions)

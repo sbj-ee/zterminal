@@ -11,6 +11,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QVariant>
 
 namespace zterminal {
 
@@ -60,8 +61,24 @@ void UpdateChecker::check()
     if (m_reply) {
         return; // one at a time; the running check will report
     }
+    m_apiTooLarge = false;
     m_reply = m_nam->get(makeRequest(m_url, m_timeoutMs, "application/vnd.github+json"));
     connect(m_reply, &QNetworkReply::finished, this, &UpdateChecker::onFinished);
+    // A release listing is a few KiB; refuse anything far bigger than that
+    // instead of buffering it all (Content-Length first, then as bytes arrive).
+    auto checkSize = [this]() {
+        QNetworkReply *r = m_reply;
+        if (!r || m_apiTooLarge) {
+            return;
+        }
+        const QVariant len = r->header(QNetworkRequest::ContentLengthHeader);
+        if ((len.isValid() && len.toLongLong() > kMaxApiBytes) || r->bytesAvailable() > kMaxApiBytes) {
+            m_apiTooLarge = true;
+            r->abort();
+        }
+    };
+    connect(m_reply, &QNetworkReply::metaDataChanged, this, checkSize);
+    connect(m_reply, &QNetworkReply::readyRead, this, checkSize);
 }
 
 void UpdateChecker::abort()
@@ -129,6 +146,12 @@ void UpdateChecker::onFinished()
     reply->deleteLater();
     Result r;
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (m_apiTooLarge) {
+        r.error = QStringLiteral("GitHub's answer to the update check is larger than %1 MiB, so it was ignored.")
+                      .arg(kMaxApiBytes / (1024 * 1024));
+        emit finished(r);
+        return;
+    }
     if (reply->error() != QNetworkReply::NoError || status >= 400) {
         r.error = failureReason(reply, &r.rateLimited);
         r.outcome = status == 404 ? Outcome::NoRelease : Outcome::Error;
@@ -136,7 +159,14 @@ void UpdateChecker::onFinished()
         return;
     }
     QString err;
-    const auto info = ReleaseInfo::fromJson(reply->readAll(), &err);
+    const QByteArray body = reply->readAll();
+    if (body.size() > kMaxApiBytes) {
+        r.error = QStringLiteral("GitHub's answer to the update check is larger than %1 MiB, so it was ignored.")
+                      .arg(kMaxApiBytes / (1024 * 1024));
+        emit finished(r);
+        return;
+    }
+    const auto info = ReleaseInfo::fromJson(body, &err);
     if (!info) {
         r.error = err;
         emit finished(r);
@@ -228,6 +258,7 @@ void UpdateDownloader::fetch(const ReleaseAsset &asset, const QString &path)
     }
     m_current = asset.name;
     m_blockedRedirect.clear();
+    m_tooLarge = false;
     QNetworkRequest req = makeRequest(QUrl(asset.url), m_stallMs, "application/octet-stream");
     // Follow a redirect only to GitHub's release-asset hosts.
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
@@ -245,16 +276,43 @@ void UpdateDownloader::fetch(const ReleaseAsset &asset, const QString &path)
         }
     });
     connect(m_reply, &QNetworkReply::readyRead, this, &UpdateDownloader::onReadyRead);
+    connect(m_reply, &QNetworkReply::metaDataChanged, this, [this]() {
+        QNetworkReply *r = m_reply;
+        if (!r || m_tooLarge) {
+            return;
+        }
+        const QVariant len = r->header(QNetworkRequest::ContentLengthHeader);
+        if (len.isValid() && len.toLongLong() > sizeCap()) {
+            m_tooLarge = true;
+            r->abort();
+        }
+    });
     connect(m_reply, &QNetworkReply::downloadProgress, this, [this, asset](qint64 got, qint64 total) {
         emit progress(asset.name, got, total > 0 ? total : (asset.size > 0 ? asset.size : -1));
     });
     connect(m_reply, &QNetworkReply::finished, this, &UpdateDownloader::onFinished);
 }
 
+qint64 UpdateDownloader::sizeCap() const
+{
+    return m_stage == 3 ? kMaxPackageBytes : kMaxSumsBytes;
+}
+
+bool UpdateDownloader::exceedsCap(qint64 incoming) const
+{
+    return m_file && m_file->size() + incoming > sizeCap();
+}
+
 void UpdateDownloader::onReadyRead()
 {
-    if (m_reply && m_file) {
-        m_file->write(m_reply->readAll());
+    QNetworkReply *reply = m_reply;
+    if (reply && m_file) {
+        if (exceedsCap(reply->bytesAvailable())) {
+            m_tooLarge = true;
+            reply->abort(); // onFinished() reports it and removes the partial file
+            return;
+        }
+        m_file->write(reply->readAll());
     }
 }
 
@@ -287,6 +345,12 @@ void UpdateDownloader::onFinished()
     }
     reply->deleteLater();
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (m_tooLarge) {
+        fail(QStringLiteral("%1 is larger than %2, so the download was stopped and nothing was installed.")
+                 .arg(m_current, sizeCap() >= 1024 * 1024 ? QStringLiteral("%1 MiB").arg(sizeCap() / (1024 * 1024))
+                                                          : QStringLiteral("%1 KiB").arg(sizeCap() / 1024)));
+        return;
+    }
     if (!m_blockedRedirect.isEmpty()) {
         fail(QStringLiteral("The download of %1 was redirected to %2, which is not a GitHub release-asset "
                             "host, so nothing was installed.")
@@ -307,6 +371,11 @@ void UpdateDownloader::onFinished()
             why = QStringLiteral("Downloading %1 failed: %2").arg(m_current, reply->errorString());
         }
         fail(why);
+        return;
+    }
+    if (exceedsCap(reply->bytesAvailable())) {
+        fail(QStringLiteral("%1 is larger than expected, so the download was stopped and nothing was installed.")
+                 .arg(m_current));
         return;
     }
     m_file->write(reply->readAll());

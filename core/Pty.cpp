@@ -3,6 +3,11 @@
 #include "ProcessHardening.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#include <utility>
 
 #include <QFileInfo>
 #include <QProcessEnvironment>
@@ -367,29 +372,111 @@ void Pty::reap()
     }
 }
 
+namespace {
+
+// Reaps children that Pty::terminate() stopped, off the UI thread.
+// terminate() sends SIGHUP and returns at once; the child may take a moment
+// to exit (or ignore the hangup). A worker thread polls waitpid(WNOHANG),
+// sends SIGKILL after 500 ms, and waits until the child is reaped, so no
+// zombie is left and the Pty never blocks. The worker owns only the pid.
+class ChildReaper
+{
+public:
+    void reap(pid_t pid)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_threads.emplace_back([this, pid]() { run(pid); });
+    }
+
+    // Process exit: wake workers so they finish any child still winding down
+    // (SIGKILL + blocking wait), then join every worker.
+    ~ChildReaper()
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_exit = true;
+        }
+        m_wake.notify_all();
+        for (std::thread &t : m_threads) {
+            if (t.joinable()) {
+                t.join();
+            }
+        }
+    }
+
+private:
+    // Waits up to ms milliseconds, or until exit is requested.
+    bool waitOrExit(std::unique_lock<std::mutex> &lock, int ms)
+    {
+        return m_wake.wait_for(lock, std::chrono::milliseconds(ms), [this]() { return m_exit; });
+    }
+
+    static bool reaped(pid_t pid)
+    {
+        pid_t r;
+        do {
+            r = ::waitpid(pid, nullptr, WNOHANG);
+        } while (r < 0 && errno == EINTR);
+        return r != 0; // reaped, or ECHILD (already gone)
+    }
+
+    void run(pid_t pid)
+    {
+        std::unique_lock<std::mutex> lock(m_mutex);
+        for (int i = 0; i < 50; ++i) {
+            if (reaped(pid)) {
+                return;
+            }
+            if (waitOrExit(lock, 10)) {
+                break;
+            }
+        }
+        if (reaped(pid)) {
+            return;
+        }
+        ::kill(pid, SIGKILL);
+        lock.unlock();
+        pid_t r;
+        do {
+            r = ::waitpid(pid, nullptr, 0);
+        } while (r < 0 && errno == EINTR);
+    }
+
+    std::mutex m_mutex;
+    std::condition_variable m_wake;
+    std::vector<std::thread> m_threads;
+    bool m_exit = false;
+};
+
+ChildReaper &childReaper()
+{
+    static ChildReaper reaper;
+    return reaper;
+}
+
+} // namespace
+
 void Pty::terminate()
 {
     if (m_reapTimer) {
         m_reapTimer->stop();
     }
-    if (m_pid > 0) {
-        ::kill(-static_cast<pid_t>(m_pid), SIGHUP);
-        ::kill(static_cast<pid_t>(m_pid), SIGHUP);
+    const pid_t pid = static_cast<pid_t>(m_pid);
+    if (pid > 0) {
+        ::kill(-pid, SIGHUP);
+        ::kill(pid, SIGHUP);
     }
     closeMaster();
-    if (m_pid > 0) {
-        // Give the child a moment, then make sure it is gone so we never leak a zombie.
-        int status = 0;
-        for (int i = 0; i < 50; ++i) {
-            if (::waitpid(static_cast<pid_t>(m_pid), &status, WNOHANG) != 0) {
-                m_pid = -1;
-                return;
-            }
-            ::usleep(10000);
+    m_pid = -1; // not running any more, ready for a new start()
+    if (pid > 0) {
+        // Already gone? Reap it here (cheap); otherwise hand it to the reaper.
+        pid_t r;
+        do {
+            r = ::waitpid(pid, nullptr, WNOHANG);
+        } while (r < 0 && errno == EINTR);
+        if (r == 0) {
+            childReaper().reap(pid);
         }
-        ::kill(static_cast<pid_t>(m_pid), SIGKILL);
-        ::waitpid(static_cast<pid_t>(m_pid), &status, 0);
-        m_pid = -1;
     }
 }
 

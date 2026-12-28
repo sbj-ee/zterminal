@@ -86,6 +86,8 @@ bool parseSshOptions(const QStringList &extra, QList<SshOpt> *out, QString *why 
     return true;
 }
 
+QString unquoteSshConfigValue(const QString &rest);
+
 // "-o Key=Value" / "-o Key Value" / "-oKey = Value": ssh splits the keyword
 // at the first whitespace or '=' and matches it case-insensitively.
 std::pair<QString, QString> splitSshConfigOption(const QString &opt)
@@ -123,10 +125,57 @@ std::pair<QString, QString> splitSshConfigOption(const QString &opt)
     if (rest.startsWith(QLatin1Char('='))) {
         rest = rest.mid(1).trimmed();
     }
-    if (rest.size() >= 2 && rest.startsWith(QLatin1Char('"')) && rest.endsWith(QLatin1Char('"'))) {
-        rest = rest.mid(1, rest.size() - 2);
+    return {key, unquoteSshConfigValue(rest)};
+}
+
+// The value of "-o Keyword=Value" as ssh reads it: ssh splits the rest of the
+// line with argv_split(), which removes single and double quotes, turns \' \"
+// \\ and "\ " (outside quotes) into the escaped character, and ends an
+// argument at unquoted whitespace or a '#' comment. Only the first argument is
+// the value (ssh rejects extra ones for these keywords).
+QString unquoteSshConfigValue(const QString &rest)
+{
+    qsizetype i = 0;
+    while (i < rest.size() && (rest.at(i) == QLatin1Char(' ') || rest.at(i) == QLatin1Char('\t'))) {
+        ++i;
     }
-    return {key, rest};
+    if (i >= rest.size() || rest.at(i) == QLatin1Char('#')) {
+        return {};
+    }
+    QString arg;
+    QChar quote;
+    for (; i < rest.size(); ++i) {
+        const QChar c = rest.at(i);
+        if (c == QLatin1Char('\\') && i + 1 < rest.size()) {
+            const QChar n = rest.at(i + 1);
+            if (n == QLatin1Char('\'') || n == QLatin1Char('"') || n == QLatin1Char('\\')
+                || (quote.isNull() && n == QLatin1Char(' '))) {
+                arg += n;
+                ++i;
+                continue;
+            }
+            arg += c; // unrecognized escape: the backslash stays
+        } else if (quote.isNull() && (c == QLatin1Char(' ') || c == QLatin1Char('\t'))) {
+            // ssh refuses a second argument for these keywords ("extra
+            // arguments at end of line"). Keep it, separated by a space, so the
+            // value stays one ssh would not accept (import validation refuses it).
+            qsizetype j = i;
+            while (j < rest.size() && (rest.at(j) == QLatin1Char(' ') || rest.at(j) == QLatin1Char('	'))) {
+                ++j;
+            }
+            if (j < rest.size() && rest.at(j) != QLatin1Char('#')) {
+                arg += QLatin1Char(' ') + rest.mid(j);
+            }
+            break;
+        } else if (quote.isNull() && (c == QLatin1Char('"') || c == QLatin1Char('\''))) {
+            quote = c;
+        } else if (!quote.isNull() && c == quote) {
+            quote = QChar();
+        } else {
+            arg += c;
+        }
+    }
+    return arg;
 }
 
 QString expandTilde(const QString &path)
@@ -830,6 +879,9 @@ std::optional<SessionConfig> sessionFromSshArgs(const QStringList &args, QString
     for (const QString &e : extra) {
         QString q = e;
         if (q.contains(QLatin1Char(' ')) || q.contains(QLatin1Char('"')) || q.contains(QLatin1Char('\''))) {
+            // QProcess::splitCommand() has no backslash escapes: inside double
+            // quotes, three double quotes in a row stand for one literal '"'.
+            // Writing \" here would corrupt the argument.
             q.replace(QLatin1Char('"'), QStringLiteral("\"\"\""));
             q = QLatin1Char('"') + q + QLatin1Char('"');
         }
