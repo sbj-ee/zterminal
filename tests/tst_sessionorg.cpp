@@ -13,6 +13,11 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QStyle>
+#include <QStyleOptionSpinBox>
+#include <QSpinBox>
+#include <QFontComboBox>
+#include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -582,6 +587,323 @@ private slots:
         QVERIFY(v1doc->sessions.first().tags.isEmpty());
         QVERIFY(!v1doc->sessions.first().favorite);
         QVERIFY(v1doc->folderColors.isEmpty());
+    }
+
+    // ---- 1.14.0: folder management, drag-and-drop, folder picker ----
+
+    void explicitEmptyFoldersPersistAndShow()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        SessionStore store(dir.filePath(QStringLiteral("sessions")));
+        FolderColorStore colors = FolderColorStore::besides(store);
+        QVERIFY(colors.setColor(QStringLiteral("Lab"), QStringLiteral("blue")));
+        QVERIFY(colors.addExplicitFolder(QStringLiteral(" /Empty//One/ ")));
+        QVERIFY(colors.addExplicitFolder(QStringLiteral("Region/Sub")));
+        // Colors and explicit folders share folders.ini without clobbering each other.
+        QVERIFY(colors.setColor(QStringLiteral("Empty"), QStringLiteral("teal")));
+        QCOMPARE(colors.explicitFolders(), (QStringList{QStringLiteral("Empty/One"), QStringLiteral("Region/Sub")}));
+        QCOMPARE(colors.colorFor(QStringLiteral("Lab")), QStringLiteral("blue"));
+        QCOMPARE(colors.colorFor(QStringLiteral("Empty")), QStringLiteral("teal"));
+
+        // Reload from disk (as after an app restart).
+        FolderColorStore again = FolderColorStore::besides(store);
+        QCOMPARE(again.explicitFolders(), (QStringList{QStringLiteral("Empty/One"), QStringLiteral("Region/Sub")}));
+
+        SessionDialog dlg(store, SessionConfig{});
+        QVERIFY(dlg.knownFolders().contains(QStringLiteral("Empty/One")));
+        QVERIFY(dlg.knownFolders().contains(QStringLiteral("Empty")));
+        QVERIFY(dlg.knownFolders().contains(QStringLiteral("Region")));
+        QVERIFY(dlg.selectFolder(QStringLiteral("Empty/One")));
+        QCOMPARE(dlg.currentFolderPath(), QStringLiteral("Empty/One"));
+        QVERIFY(dlg.selectFolder(QStringLiteral("Region/Sub")));
+        QVERIFY(dlg.folderChoices().contains(QStringLiteral("Region/Sub")));
+    }
+
+    void createFolderValidation()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        SessionStore store(dir.filePath(QStringLiteral("sessions")));
+        QVERIFY(store.save(makeSsh(QStringLiteral("a"), QStringLiteral("a.example.com"), QStringLiteral("Lab"))));
+        SessionDialog dlg(store, SessionConfig{});
+        QString err;
+        QCOMPARE(dlg.createFolder(QStringLiteral("   "), {}, &err), QString());
+        QVERIFY(!err.isEmpty());
+        QCOMPARE(dlg.createFolder(QStringLiteral("../"), {}, &err), QString());
+        QCOMPARE(dlg.createFolder(QStringLiteral("favorites"), {}, &err), QString());
+        QVERIFY(err.contains(QStringLiteral("reserved")));
+        QCOMPARE(dlg.createFolder(QStringLiteral("Recents/Old"), {}, &err), QString());
+        QCOMPARE(dlg.createFolder(QStringLiteral("Lab"), {}, &err), QString());
+        QVERIFY(err.contains(QStringLiteral("already exists")));
+        QCOMPARE(dlg.createFolder(QStringLiteral(" Rack 2 "), QStringLiteral("Lab"), &err),
+                 QStringLiteral("Lab/Rack 2"));
+        QCOMPARE(dlg.createFolder(QStringLiteral("Other/Deep"), QStringLiteral("Lab"), &err),
+                 QStringLiteral("Other/Deep"));
+        QCOMPARE(dlg.currentFolderPath(), QStringLiteral("Other/Deep"));
+        QVERIFY(dlg.folderChoices().contains(QStringLiteral("Lab/Rack 2")));
+        QVERIFY(FolderColorStore::besides(store).explicitFolders().contains(QStringLiteral("Lab/Rack 2")));
+        QVERIFY(store.names() == (QStringList{QStringLiteral("a")}));
+    }
+
+    void renameFolderUpdatesExplicitAndForm()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        SessionStore store(dir.filePath(QStringLiteral("sessions")));
+        QVERIFY(store.save(makeSsh(QStringLiteral("n1"), QStringLiteral("n1.example.com"), QStringLiteral("Old/Sub"))));
+        QVERIFY(store.save(makeSsh(QStringLiteral("n2"), QStringLiteral("n2.example.com"), QStringLiteral("Old"))));
+        FolderColorStore colors = FolderColorStore::besides(store);
+        QVERIFY(colors.addExplicitFolder(QStringLiteral("Old/Empty")));
+
+        SessionConfig loaded = *store.load(QStringLiteral("n1"));
+        SessionDialog dlg(store, loaded);
+        auto *folder = child<QComboBox>(&dlg, "sessionFolder");
+        QCOMPARE(folder->currentText(), QStringLiteral("Old/Sub"));
+        dlg.renameFolderSubtree(QStringLiteral("Old"), QStringLiteral("New"));
+        QCOMPARE(store.load(QStringLiteral("n1"))->folder, QStringLiteral("New/Sub"));
+        QCOMPARE(store.load(QStringLiteral("n2"))->folder, QStringLiteral("New"));
+        QCOMPARE(colors.explicitFolders(), (QStringList{QStringLiteral("New/Empty")}));
+        QCOMPARE(folder->currentText(), QStringLiteral("New/Sub"));
+        QVERIFY(!dlg.folderChoices().contains(QStringLiteral("Old")));
+        QVERIFY(dlg.folderChoices().contains(QStringLiteral("New/Empty")));
+        QVERIFY(dlg.selectFolder(QStringLiteral("New/Empty")));
+    }
+
+    void deleteFolderMovesSessionsToTopLevel()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        SessionStore store(dir.filePath(QStringLiteral("sessions")));
+        QVERIFY(store.save(makeSsh(QStringLiteral("d1"), QStringLiteral("d1.example.com"), QStringLiteral("Del"))));
+        QVERIFY(store.save(makeSsh(QStringLiteral("d2"), QStringLiteral("d2.example.com"), QStringLiteral("Del/Sub"))));
+        QVERIFY(store.save(makeSsh(QStringLiteral("keep"), QStringLiteral("k.example.com"), QStringLiteral("Other"))));
+        FolderColorStore colors = FolderColorStore::besides(store);
+        QVERIFY(colors.addExplicitFolder(QStringLiteral("Del/Empty")));
+        QVERIFY(colors.addExplicitFolder(QStringLiteral("Lonely")));
+        QVERIFY(colors.setColor(QStringLiteral("Del"), QStringLiteral("rose")));
+
+        SessionDialog dlg(store, *store.load(QStringLiteral("d2")));
+        auto *folder = child<QComboBox>(&dlg, "sessionFolder");
+
+        // Cancelling the confirmation changes nothing.
+        QString seenText;
+        QTimer::singleShot(0, &dlg, [&seenText]() {
+            for (QWidget *w : QApplication::topLevelWidgets()) {
+                if (auto *box = qobject_cast<QMessageBox *>(w)) {
+                    if (box->objectName() == QLatin1String("confirmDeleteFolder")) {
+                        seenText = box->text() + QLatin1Char('\n') + box->informativeText();
+                        box->reject();
+                        return;
+                    }
+                }
+            }
+        });
+        QVERIFY(!dlg.deleteFolder(QStringLiteral("Del")));
+        QVERIFY2(seenText.contains(QStringLiteral("Its 2 sessions will be moved to the top level (ungrouped)")),
+                 qPrintable(seenText));
+        QCOMPARE(store.load(QStringLiteral("d1"))->folder, QStringLiteral("Del"));
+
+        QTimer::singleShot(0, &dlg, []() {
+            for (QWidget *w : QApplication::topLevelWidgets()) {
+                if (auto *box = qobject_cast<QMessageBox *>(w)) {
+                    if (box->objectName() == QLatin1String("confirmDeleteFolder")) {
+                        if (auto *yes = box->findChild<QPushButton *>(QStringLiteral("confirmDeleteFolderYes"))) {
+                            yes->click();
+                            return;
+                        }
+                    }
+                }
+            }
+        });
+        QVERIFY(dlg.deleteFolder(QStringLiteral("Del")));
+        // Sessions survive, ungrouped.
+        QCOMPARE(store.names().size(), 3);
+        QVERIFY(store.load(QStringLiteral("d1"))->folder.isEmpty());
+        QVERIFY(store.load(QStringLiteral("d2"))->folder.isEmpty());
+        QCOMPARE(store.load(QStringLiteral("keep"))->folder, QStringLiteral("Other"));
+        QCOMPARE(folder->currentText(), QString());
+        QVERIFY(!dlg.selectFolder(QStringLiteral("Del")));
+        QVERIFY(!dlg.selectFolder(QStringLiteral("Del/Sub")));
+        QVERIFY(!dlg.selectFolder(QStringLiteral("Del/Empty")));
+        QVERIFY(!dlg.folderChoices().contains(QStringLiteral("Del")));
+        QCOMPARE(colors.colorFor(QStringLiteral("Del")), QString());
+
+        // Singular wording.
+        QVERIFY(dlg.moveSessionsToFolder({QStringLiteral("keep")}, QStringLiteral("Single")) == 1);
+        QTimer::singleShot(0, &dlg, [&seenText]() {
+            for (QWidget *w : QApplication::topLevelWidgets()) {
+                if (auto *box = qobject_cast<QMessageBox *>(w)) {
+                    if (box->objectName() == QLatin1String("confirmDeleteFolder")) {
+                        seenText = box->informativeText();
+                        box->reject();
+                        return;
+                    }
+                }
+            }
+        });
+        QVERIFY(!dlg.deleteFolder(QStringLiteral("Single")));
+        QVERIFY2(seenText.contains(QStringLiteral("Its 1 session will be")), qPrintable(seenText));
+
+        // An empty folder is deleted right away, without a confirmation.
+        QVERIFY(dlg.deleteFolder(QStringLiteral("Lonely")));
+        QVERIFY(!dlg.selectFolder(QStringLiteral("Lonely")));
+        QVERIFY(!colors.explicitFolders().contains(QStringLiteral("Lonely")));
+    }
+
+    void dragAndDropFoldersAndVirtualGroups()
+    {
+        QTemporaryDir xdg;
+        QVERIFY(xdg.isValid());
+        EnvGuard env(QByteArrayLiteral("XDG_CONFIG_HOME"), xdg.path().toUtf8());
+        SessionStore store;
+        QVERIFY(store.save(makeSsh(QStringLiteral("root-a"), QStringLiteral("a.example.com"))));
+        QVERIFY(store.save(makeSsh(QStringLiteral("in-f"), QStringLiteral("f.example.com"), QStringLiteral("FolderF"))));
+        QVERIFY(store.save(makeSsh(QStringLiteral("fav"), QStringLiteral("v.example.com"), QStringLiteral("FolderF"), {},
+                                   true)));
+        AppSettings::recordRecentSession(QStringLiteral("in-f"));
+
+        SessionConfig loaded = *store.load(QStringLiteral("root-a"));
+        SessionDialog dlg(store, loaded);
+        auto *folder = child<QComboBox>(&dlg, "sessionFolder");
+        auto *tree = child<QTreeView>(&dlg, "sessionList");
+        auto *proxy = qobject_cast<SessionFilterProxyModel *>(tree->model());
+        QVERIFY(proxy);
+        auto *model = qobject_cast<SessionTreeModel *>(proxy->sourceModel());
+        QVERIFY(model);
+
+        auto drop = [&](const QString &session, const QModelIndex &target) {
+            std::unique_ptr<QMimeData> mime(model->mimeData({model->indexForSession(session)}));
+            return mime && model->dropMimeData(mime.get(), Qt::MoveAction, -1, -1, target);
+        };
+
+        // Into a folder.
+        QVERIFY(drop(QStringLiteral("root-a"), model->indexForFolder(QStringLiteral("FolderF"))));
+        QCOMPARE(store.load(QStringLiteral("root-a"))->folder, QStringLiteral("FolderF"));
+        QCOMPARE(folder->currentText(), QStringLiteral("FolderF"));
+
+        // Onto another session inside the folder: same folder (no change).
+        QVERIFY(drop(QStringLiteral("root-a"), model->indexForSession(QStringLiteral("in-f"))));
+        QCOMPARE(store.load(QStringLiteral("root-a"))->folder, QStringLiteral("FolderF"));
+
+        // Out to the root (empty viewport area).
+        QVERIFY(drop(QStringLiteral("root-a"), QModelIndex()));
+        QVERIFY(store.load(QStringLiteral("root-a"))->folder.isEmpty());
+        QCOMPARE(folder->currentText(), QString());
+
+        // Onto a top-level ungrouped session: ungrouped.
+        QVERIFY(drop(QStringLiteral("in-f"), model->indexForFolder(QStringLiteral("FolderF"))));
+        QVERIFY(drop(QStringLiteral("in-f"), model->indexForSession(QStringLiteral("root-a"))));
+        QVERIFY(store.load(QStringLiteral("in-f"))->folder.isEmpty());
+
+        // Virtual groups reject drops and never become folders.
+        QModelIndex favGroup;
+        QModelIndex recGroup;
+        QModelIndex favChild;
+        for (int r = 0; r < model->rowCount(); ++r) {
+            const QModelIndex ix = model->index(r, 0);
+            const auto kind = static_cast<SessionTreeModel::NodeKind>(ix.data(SessionTreeModel::NodeKindRole).toInt());
+            if (kind == SessionTreeModel::NodeKind::VirtualFavorites) {
+                favGroup = ix;
+                favChild = model->index(0, 0, ix);
+            } else if (kind == SessionTreeModel::NodeKind::VirtualRecents) {
+                recGroup = ix;
+            }
+        }
+        QVERIFY(favGroup.isValid());
+        QVERIFY(recGroup.isValid());
+        QVERIFY(favChild.isValid());
+        QVERIFY(!(favGroup.flags() & Qt::ItemIsDropEnabled));
+        QVERIFY(!(recGroup.flags() & Qt::ItemIsDropEnabled));
+        QVERIFY(!(favGroup.flags() & Qt::ItemIsDragEnabled));
+        QVERIFY(!drop(QStringLiteral("root-a"), favGroup));
+        QVERIFY(!drop(QStringLiteral("root-a"), recGroup));
+        QVERIFY(!drop(QStringLiteral("root-a"), favChild));
+        QVERIFY(store.load(QStringLiteral("root-a"))->folder.isEmpty());
+        QVERIFY(!store.load(QStringLiteral("root-a"))->favorite);
+        QVERIFY(!dlg.knownFolders().contains(QStringLiteral("Favorites")));
+        QVERIFY(!dlg.knownFolders().contains(QStringLiteral("Recents")));
+
+        // Folders and virtual groups cannot be dragged.
+        const QModelIndex f = model->indexForFolder(QStringLiteral("FolderF"));
+        QVERIFY(!(f.flags() & Qt::ItemIsDragEnabled));
+        QVERIFY(model->mimeData({f}) == nullptr);
+        QVERIFY(model->mimeData({favGroup}) == nullptr);
+
+        // Dropping into an explicit empty folder works and the folder stays listed.
+        QVERIFY(dlg.createFolder(QStringLiteral("EmptyTarget")).startsWith(QStringLiteral("EmptyTarget")));
+        QVERIFY(drop(QStringLiteral("root-a"), model->indexForFolder(QStringLiteral("EmptyTarget"))));
+        QCOMPARE(store.load(QStringLiteral("root-a"))->folder, QStringLiteral("EmptyTarget"));
+        QCOMPARE(folder->currentText(), QStringLiteral("EmptyTarget"));
+    }
+
+    void folderComboBoxIsEditableAndSyncs()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        SessionStore store(dir.filePath(QStringLiteral("sessions")));
+        QVERIFY(store.save(makeSsh(QStringLiteral("c1"), QStringLiteral("c1.example.com"), QStringLiteral("Beta"))));
+        QVERIFY(store.save(makeSsh(QStringLiteral("c2"), QStringLiteral("c2.example.com"), QStringLiteral("Alpha/Sub"))));
+        SessionDialog dlg(store, SessionConfig{});
+        auto *folder = child<QComboBox>(&dlg, "sessionFolder");
+        QVERIFY(folder);
+        QVERIFY(folder->isEditable());
+        QCOMPARE(folder->lineEdit()->placeholderText(), QStringLiteral("Optional, e.g. RegionA/Site01"));
+        QCOMPARE(dlg.folderChoices(),
+                 (QStringList{QStringLiteral("Alpha"), QStringLiteral("Alpha/Sub"), QStringLiteral("Beta")}));
+
+        // Pick from the dropdown.
+        folder->setCurrentIndex(folder->findText(QStringLiteral("Beta")));
+        QCOMPARE(dlg.config().folder, QStringLiteral("Beta"));
+        // Type a new folder and save: it appears in the tree and the combo.
+        folder->setCurrentText(QStringLiteral(" Typed/New "));
+        child<QLineEdit>(&dlg, "name")->setText(QStringLiteral("c3"));
+        QVERIFY(dlg.saveCurrent());
+        QCOMPARE(store.load(QStringLiteral("c3"))->folder, QStringLiteral("Typed/New"));
+        QVERIFY(dlg.selectFolder(QStringLiteral("Typed/New")));
+        QVERIFY(dlg.folderChoices().contains(QStringLiteral("Typed")));
+
+        // Loading a session shows its folder.
+        QVERIFY(dlg.selectSession(QStringLiteral("c2")));
+        QVERIFY(dlg.loadSelected());
+        QCOMPARE(folder->currentText(), QStringLiteral("Alpha/Sub"));
+
+        // Drag/move updates the field of the loaded session.
+        dlg.moveSessionsToFolder({QStringLiteral("c2")}, QStringLiteral("Beta"));
+        QCOMPARE(folder->currentText(), QStringLiteral("Beta"));
+        QVERIFY(!dlg.folderChoices().contains(QStringLiteral("Alpha/Sub")));
+    }
+
+    void fontSizeBoxFitsDefaultText()
+    {
+        SessionDialog dlg(SessionStore(QDir::temp().filePath(QStringLiteral("zt-font-size-test"))), SessionConfig{});
+        auto *size = child<QSpinBox>(&dlg, "fontSize");
+        auto *font = child<QFontComboBox>(&dlg, "fontFamily");
+        QCOMPARE(size->specialValueText(), QStringLiteral("Default"));
+        const int textWidth = size->fontMetrics().horizontalAdvance(QStringLiteral("Default"));
+        QStyleOptionSpinBox opt;
+        opt.initFrom(size);
+        opt.frame = size->hasFrame();
+        opt.buttonSymbols = size->buttonSymbols();
+        const int chrome = size->style()->sizeFromContents(QStyle::CT_SpinBox, &opt, QSize(0, size->fontMetrics().height()), size)
+                               .width();
+        QVERIFY2(size->minimumWidth() >= textWidth + chrome,
+                 qPrintable(QStringLiteral("minimumWidth %1 < text %2 + chrome %3")
+                                .arg(size->minimumWidth()).arg(textWidth).arg(chrome)));
+        QCOMPARE(font->sizeAdjustPolicy(), QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        QCOMPARE(font->sizePolicy().horizontalPolicy(), QSizePolicy::Expanding);
+
+        // Laid out at the dialog's minimum size, the edit field still fits "Default".
+        dlg.resize(dlg.minimumSizeHint());
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        QStyleOptionSpinBox so;
+        so.initFrom(size);
+        so.frame = size->hasFrame();
+        so.buttonSymbols = size->buttonSymbols();
+        so.rect = size->rect();
+        const QRect edit = size->style()->subControlRect(QStyle::CC_SpinBox, &so, QStyle::SC_SpinBoxEditField, size);
+        QVERIFY2(edit.width() >= textWidth, qPrintable(QStringLiteral("edit field %1 < text %2").arg(edit.width()).arg(textWidth)));
     }
 };
 

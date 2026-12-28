@@ -208,10 +208,9 @@ SessionDialog::SessionDialog(const SessionStore &store, const SessionConfig &ini
         if (cur.isValid() && m_tree->selectionModel()->isSelected(cur)) {
             const auto kind = static_cast<SessionTreeModel::NodeKind>(
                 cur.data(SessionTreeModel::NodeKindRole).toInt());
-            if (kind == SessionTreeModel::NodeKind::Folder) {
-                parentPath = cur.data(SessionTreeModel::FolderPathRole).toString();
-            } else if (kind == SessionTreeModel::NodeKind::Session
-                       && !cur.data(SessionTreeModel::IsVirtualChildRole).toBool()) {
+            const bool realSession = kind == SessionTreeModel::NodeKind::Session
+                && !cur.data(SessionTreeModel::IsVirtualChildRole).toBool();
+            if (kind == SessionTreeModel::NodeKind::Folder || realSession) {
                 parentPath = cur.data(SessionTreeModel::FolderPathRole).toString();
             }
         }
@@ -1401,16 +1400,6 @@ int SessionDialog::renameFolderSubtree(const QString &oldFolder, const QString &
     }
     m_colors.renamePrefix(oldNorm, newNorm);
     m_colors.renameExplicitPrefix(oldNorm, newNorm);
-    if (newNorm.isEmpty()) {
-        // Moved to the top level: subfolders keep their relative paths.
-        for (const QString &name : affected) {
-            if (const auto s = m_index.get(name); s && !s->folder.isEmpty()) {
-                m_colors.addExplicitFolder(s->folder);
-            }
-        }
-    } else {
-        m_colors.addExplicitFolder(newNorm);
-    }
     // Keep the form's folder in sync when the loaded session was not saved yet
     // or the field names the renamed folder itself.
     const QString fieldNorm = normalizeFolderPath(folderFieldText());
