@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <cerrno>
 #include <cstring>
 #include <fcntl.h>
 #include <QElapsedTimer>
@@ -397,14 +398,32 @@ private slots:
         QVERIFY(c2 >= 0);
         QCOMPARE(::connect(c2, reinterpret_cast<sockaddr *>(&addr), sizeof addr), 0);
         QByteArray got;
-        QTRY_VERIFY_WITH_TIMEOUT([&] {
+        ssize_t lastN = -2;
+        int lastErrno = 0;
+        const bool done = QTest::qWaitFor([&] {
             char buf[65536];
+            errno = 0;
             const ssize_t n = ::recv(c2, buf, sizeof buf, MSG_DONTWAIT);
+            lastN = n;
+            lastErrno = errno;
             if (n > 0) {
                 got.append(buf, qsizetype(n));
             }
             return served.count() == 1 && n == 0;
-        }(), 5000);
+        }, 5000);
+        QStringList reasons;
+        for (int i = 0; i < rejected.count(); ++i) {
+            reasons << rejected.at(i).at(0).toString();
+        }
+        QVERIFY2(done, qPrintable(QStringLiteral("served=%1 rejected=%2 [%3] got=%4 lastN=%5 errno=%6 (%7) active=%8")
+                                      .arg(served.count())
+                                      .arg(rejected.count())
+                                      .arg(reasons.join(QStringLiteral("; ")))
+                                      .arg(got.size())
+                                      .arg(qlonglong(lastN))
+                                      .arg(lastErrno)
+                                      .arg(QString::fromLocal8Bit(std::strerror(lastErrno)))
+                                      .arg(srv.isActive())));
         QCOMPARE(got.size(), 256 * 1024);
         ::close(c2);
     }
