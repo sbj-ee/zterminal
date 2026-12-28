@@ -12,6 +12,11 @@
 #include <QTest>
 
 #include <sys/stat.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <cstring>
+#include <QElapsedTimer>
+#include <QTimer>
 #include <unistd.h>
 
 using namespace zterminal;
@@ -343,6 +348,110 @@ private slots:
 #endif
         qunsetenv("ZTERMINAL_ASKPASS");
     }
+
+    void stalledPeerDoesNotBlockAndIsDropped()
+    {
+        // A large secret and a tiny send buffer: the write can't finish until
+        // the peer reads.
+        SecureBuffer big(256 * 1024);
+        std::memset(big.data(), 'x', big.size());
+        AskpassServer srv(std::move(big));
+        QString err;
+        QVERIFY2(srv.listen(&err), qPrintable(err));
+        srv.setAllowedAncestor(QCoreApplication::applicationPid());
+        srv.setSendBufferForTests(4096);
+        srv.setWriteTimeoutMs(300);
+        QSignalSpy served(&srv, &AskpassServer::served);
+        QSignalSpy rejected(&srv, &AskpassServer::rejected);
+
+        const QByteArray path = QFile::encodeName(srv.socketPath());
+        const int c = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        QVERIFY(c >= 0);
+        sockaddr_un addr {};
+        addr.sun_family = AF_UNIX;
+        std::memcpy(addr.sun_path, path.constData(), std::size_t(path.size()));
+        QCOMPARE(::connect(c, reinterpret_cast<sockaddr *>(&addr), sizeof addr), 0);
+
+        int ticks = 0;
+        QTimer tick;
+        connect(&tick, &QTimer::timeout, this, [&ticks]() { ++ticks; });
+        tick.start(10);
+        QElapsedTimer clock;
+        clock.start();
+        QTRY_COMPARE_WITH_TIMEOUT(rejected.count(), 1, 5000);
+        QVERIFY2(clock.elapsed() < 3000, qPrintable(QString::number(clock.elapsed())));
+        QVERIFY2(ticks >= 5, qPrintable(QString::number(ticks))); // the event loop kept running
+        QVERIFY(rejected.at(0).at(0).toString().contains(QStringLiteral("did not read")));
+        QCOMPARE(served.count(), 0);
+        QVERIFY(srv.isActive()); // still waiting for the real helper
+        ::close(c);
+
+        // The real helper is still served afterwards.
+        srv.setSendBufferForTests(0);
+        const int c2 = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        QVERIFY(c2 >= 0);
+        QCOMPARE(::connect(c2, reinterpret_cast<sockaddr *>(&addr), sizeof addr), 0);
+        QByteArray got;
+        QTRY_VERIFY_WITH_TIMEOUT([&] {
+            char buf[65536];
+            const ssize_t n = ::recv(c2, buf, sizeof buf, MSG_DONTWAIT);
+            if (n > 0) {
+                got.append(buf, qsizetype(n));
+            }
+            return served.count() == 1 && n == 0;
+        }(), 5000);
+        QCOMPARE(got.size(), 256 * 1024);
+        ::close(c2);
+    }
+
+    void resolveTargetAsyncIsAsynchronousAndCancelable()
+    {
+        const QString ssh = QStandardPaths::findExecutable(QStringLiteral("ssh"));
+        if (ssh.isEmpty()) {
+            QSKIP("no ssh installed");
+        }
+        AskpassTarget fb;
+        fb.host = QStringLiteral("fallback.invalid");
+        QObject context;
+        int calls = 0;
+        AskpassTarget got;
+        QElapsedTimer clock;
+        clock.start();
+        AskpassServer::resolveTargetAsync(&context, ssh,
+                                          {QStringLiteral("-F"), QStringLiteral("/dev/null"), QStringLiteral("-l"),
+                                           QStringLiteral("admin"), QStringLiteral("--"), QStringLiteral("core-sw1.invalid")},
+                                          fb, [&](const AskpassTarget &t) {
+                                              ++calls;
+                                              got = t;
+                                          });
+        QCOMPARE(calls, 0); // returns before ssh -G has run
+        QTRY_COMPARE_WITH_TIMEOUT(calls, 1, 5000);
+        QCOMPARE(got.user, QStringLiteral("admin"));
+        QCOMPARE(got.host.toLower(), QStringLiteral("core-sw1.invalid"));
+
+        // Destroying the context cancels the lookup: no callback afterwards.
+        int cancelled = 0;
+        {
+            QObject shortLived;
+            AskpassServer::resolveTargetAsync(&shortLived, ssh,
+                                              {QStringLiteral("-F"), QStringLiteral("/dev/null"), QStringLiteral("--"),
+                                               QStringLiteral("core-sw1.invalid")},
+                                              fb, [&](const AskpassTarget &) { ++cancelled; });
+        }
+        QTest::qWait(500);
+        QCOMPARE(cancelled, 0);
+
+        // A missing program reports the fallback, asynchronously.
+        int missing = 0;
+        AskpassTarget miss;
+        AskpassServer::resolveTargetAsync(&context, QStringLiteral("/nonexistent/ssh"), {}, fb, [&](const AskpassTarget &t) {
+            ++missing;
+            miss = t;
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(missing, 1, 5000);
+        QCOMPARE(miss.host, fb.host);
+    }
+
 };
 
 QTEST_GUILESS_MAIN(TstAskpass)

@@ -240,6 +240,35 @@ private slots:
         QVERIFY2(out.contains(QByteArray("ZT_HOME=") + home.toLocal8Bit()), out.constData());
         QVERIFY2(out.contains("ZT_LOGIN=1"), out.constData());
     }
+
+    void terminateDoesNotBlockAndChildIsReaped()
+    {
+        Pty pty;
+        // Ignores the hangup and keeps running.
+        QVERIFY(pty.start(QStringLiteral("/bin/sh"),
+                          {QStringLiteral("-c"), QStringLiteral("trap '' HUP; echo ready; sleep 30")}, 24, 80));
+        const qint64 pid = pty.pid();
+        QVERIFY(pid > 0);
+        QByteArray out;
+        connect(&pty, &Pty::dataReceived, this, [&out](const QByteArray &b) { out += b; });
+        QTRY_VERIFY_WITH_TIMEOUT(out.contains("ready"), 10000);
+
+        QElapsedTimer clock;
+        clock.start();
+        pty.terminate();
+        const qint64 took = clock.elapsed();
+        QVERIFY2(took < 200, qPrintable(QStringLiteral("terminate() took %1 ms").arg(took)));
+        QVERIFY(!pty.isRunning());
+
+        // A new child can start right away on the same Pty.
+        QVERIFY(pty.start(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), QStringLiteral("exit 0")}, 24, 80));
+        pty.terminate();
+
+        // The first child ignored SIGHUP, so it is killed after the grace
+        // period and reaped: it disappears from the process table (no zombie).
+        QTRY_VERIFY_WITH_TIMEOUT(::kill(static_cast<pid_t>(pid), 0) != 0 && errno == ESRCH, 5000);
+    }
+
 };
 
 QTEST_GUILESS_MAIN(TstPty)

@@ -6,6 +6,10 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
+#include <cstddef>
+
 class QSocketNotifier;
 class QTimer;
 
@@ -77,6 +81,12 @@ public:
     // `fallback` (the session's fields) if that fails. Never connects.
     static AskpassTarget resolveTarget(const QString &sshProgram, const QStringList &sshArgs,
                                        const AskpassTarget &fallback, int timeoutMs = 3000);
+    // Same lookup without blocking: `done` is called on the event loop of
+    // `context`'s thread with the result (or `fallback`). If `context` is
+    // destroyed first, the lookup is cancelled and `done` is never called.
+    static void resolveTargetAsync(QObject *context, const QString &sshProgram, const QStringList &sshArgs,
+                                   const AskpassTarget &fallback, std::function<void(const AskpassTarget &)> done,
+                                   int timeoutMs = 3000);
     // Parses `ssh -G` output on top of `fallback` (public for tests).
     static AskpassTarget parseSshConfigDump(const QByteArray &dump, const AskpassTarget &fallback);
 
@@ -91,6 +101,17 @@ signals:
 private:
     void onConnection();
     void shutdown();
+    // Writes the rest of the secret to m_clientFd without blocking. Returns
+    // true once the secret was fully sent (and the server shut down).
+    bool sendPending();
+    void closeClient();
+
+public:
+    // Tests: shrink the send buffer so a peer that doesn't read stalls the write.
+    void setSendBufferForTests(int bytes) { m_sendBufferForTests = bytes; }
+    void setWriteTimeoutMs(int ms) { m_writeTimeoutMs = ms; }
+
+private:
 
     SecureBuffer m_secret;
     AskpassTarget m_target;
@@ -100,6 +121,12 @@ private:
     qint64 m_ancestor = -1;
     QSocketNotifier *m_notifier = nullptr;
     QTimer *m_timer = nullptr;
+    int m_clientFd = -1;   // peer currently receiving the secret, else -1
+    std::size_t m_sent = 0;
+    QSocketNotifier *m_writeNotifier = nullptr;
+    QTimer *m_writeTimer = nullptr;
+    int m_writeTimeoutMs = 2000;
+    int m_sendBufferForTests = 0;
 };
 
 } // namespace zterminal

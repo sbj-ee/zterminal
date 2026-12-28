@@ -3,10 +3,15 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QSocketNotifier>
 #include <QTimer>
+
+#include <functional>
+#include <memory>
 
 #include <cerrno>
 #include <cstdlib>
@@ -261,26 +266,112 @@ AskpassTarget AskpassServer::parseSshConfigDump(const QByteArray &dump, const As
     return t;
 }
 
+namespace {
+
+// One asynchronous 'ssh -G' run. Lives until the process finishes, fails to
+// start, or times out; then reports once and deletes itself.
+class TargetLookup : public QObject
+{
+public:
+    TargetLookup(QObject *context, AskpassTarget fallback, std::function<void(const AskpassTarget &)> done, int timeoutMs)
+        : QObject(context)
+        , m_fallback(std::move(fallback))
+        , m_done(std::move(done))
+        , m_process(new QProcess(this))
+        , m_timer(new QTimer(this))
+    {
+        m_timer->setSingleShot(true);
+        m_timer->setInterval(timeoutMs);
+    }
+
+    void start(const QString &sshProgram, const QStringList &sshArgs, int timeoutMs)
+    {
+        m_process->setProcessChannelMode(QProcess::SeparateChannels);
+        m_process->setStandardInputFile(QProcess::nullDevice());
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.remove(QStringLiteral("SSH_ASKPASS")); // -G never authenticates; be sure
+        env.remove(QStringLiteral("ZTERMINAL_ASKPASS_SOCKET"));
+        m_process->setProcessEnvironment(env);
+        connect(m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+            if (status != QProcess::NormalExit || code != 0) {
+                finish(m_fallback);
+                return;
+            }
+            finish(AskpassServer::parseSshConfigDump(m_process->readAllStandardOutput(), m_fallback));
+        });
+        connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+            if (e == QProcess::FailedToStart) {
+                finish(m_fallback);
+            }
+        });
+        connect(m_timer, &QTimer::timeout, this, [this]() {
+            m_process->kill();
+            finish(m_fallback);
+        });
+        m_timer->start(timeoutMs);
+        m_process->start(sshProgram, QStringList{QStringLiteral("-G")} + sshArgs);
+    }
+
+    ~TargetLookup() override
+    {
+        // Cancelled because the context went away: don't leave ssh -G running,
+        // and never call done() from here.
+        m_finished = true;
+        m_process->disconnect(this);
+        if (m_process->state() != QProcess::NotRunning) {
+            m_process->kill();
+            m_process->waitForFinished(1000);
+        }
+    }
+
+private:
+    void finish(const AskpassTarget &t)
+    {
+        if (m_finished) {
+            return;
+        }
+        m_finished = true;
+        m_timer->stop();
+        if (m_process->state() != QProcess::NotRunning) {
+            m_process->kill();
+        }
+        auto done = std::move(m_done);
+        deleteLater(); // before done(): it may destroy the context, and with it this object
+        if (done) {
+            done(t);
+        }
+    }
+
+    AskpassTarget m_fallback;
+    std::function<void(const AskpassTarget &)> m_done;
+    QProcess *m_process;
+    QTimer *m_timer;
+    bool m_finished = false;
+};
+
+} // namespace
+
+void AskpassServer::resolveTargetAsync(QObject *context, const QString &sshProgram, const QStringList &sshArgs,
+                                       const AskpassTarget &fallback,
+                                       std::function<void(const AskpassTarget &)> done, int timeoutMs)
+{
+    auto *lookup = new TargetLookup(context, fallback, std::move(done), timeoutMs);
+    lookup->start(sshProgram, sshArgs, timeoutMs);
+}
+
 AskpassTarget AskpassServer::resolveTarget(const QString &sshProgram, const QStringList &sshArgs,
                                            const AskpassTarget &fallback, int timeoutMs)
 {
-    QProcess p;
-    p.setProcessChannelMode(QProcess::SeparateChannels);
-    p.setStandardInputFile(QProcess::nullDevice());
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.remove(QStringLiteral("SSH_ASKPASS")); // -G never authenticates; be sure
-    env.remove(QStringLiteral("ZTERMINAL_ASKPASS_SOCKET"));
-    p.setProcessEnvironment(env);
-    p.start(sshProgram, QStringList{QStringLiteral("-G")} + sshArgs);
-    if (!p.waitForStarted(timeoutMs) || !p.waitForFinished(timeoutMs)) {
-        p.kill();
-        p.waitForFinished(1000);
-        return fallback;
-    }
-    if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
-        return fallback;
-    }
-    return parseSshConfigDump(p.readAllStandardOutput(), fallback);
+    // Same lookup, waited for here. Only tests call this; the UI uses
+    // resolveTargetAsync() so the event loop keeps running.
+    AskpassTarget result = fallback;
+    QEventLoop loop;
+    resolveTargetAsync(&loop, sshProgram, sshArgs, fallback, [&](const AskpassTarget &t) {
+        result = t;
+        loop.quit();
+    }, timeoutMs);
+    loop.exec();
+    return result;
 }
 
 QString AskpassServer::findHelper()
@@ -348,6 +439,10 @@ void AskpassServer::onConnection()
     if (fd < 0) {
         return;
     }
+    if (m_clientFd >= 0) {
+        ::close(fd); // still handing the secret to an earlier peer
+        return;
+    }
     const PeerCred cred = peerCredentials(fd);
     QString why;
     if (!cred.ok) {
@@ -365,34 +460,92 @@ void AskpassServer::onConnection()
         emit rejected(why);
         return;
     }
-    // Blocking write of a few bytes straight from secure memory (no Qt buffers).
+    // Hand the secret over without blocking the UI thread: the socket stays
+    // non-blocking, and if the peer doesn't read, the rest is written when the
+    // socket becomes writable, within a short deadline. The secret is only
+    // read straight from secure memory (no Qt buffers).
+    m_clientFd = fd;
+    m_sent = 0;
+    if (m_sendBufferForTests > 0) {
+        ::setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &m_sendBufferForTests, sizeof(m_sendBufferForTests));
+    }
+    sendPending();
+}
+
+bool AskpassServer::sendPending()
+{
+    const int fd = m_clientFd;
+    if (fd < 0) {
+        return false;
+    }
     const int flags = ::fcntl(fd, F_GETFL);
-    ::fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
-    const unsigned char *p = m_secret.data();
-    std::size_t left = m_secret.size();
-    while (left > 0) {
+    if (flags < 0 || ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+        closeClient();
+        return false; // keep listening for the real helper
+    }
+    const std::size_t size = m_secret.size();
+    while (m_sent < size) {
 #if defined(MSG_NOSIGNAL)
-        const ssize_t w = ::send(fd, p, left, MSG_NOSIGNAL);
+        const ssize_t w = ::send(fd, m_secret.data() + m_sent, size - m_sent, MSG_NOSIGNAL);
 #else
-        const ssize_t w = ::send(fd, p, left, 0);
+        const ssize_t w = ::send(fd, m_secret.data() + m_sent, size - m_sent, 0);
 #endif
         if (w < 0 && errno == EINTR) {
             continue;
         }
-        if (w <= 0) {
-            break;
+        if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (!m_writeNotifier) {
+                m_writeNotifier = new QSocketNotifier(fd, QSocketNotifier::Write, this);
+                connect(m_writeNotifier, &QSocketNotifier::activated, this, [this]() { sendPending(); });
+            }
+            m_writeNotifier->setEnabled(true);
+            if (!m_writeTimer) {
+                m_writeTimer = new QTimer(this);
+                m_writeTimer->setSingleShot(true);
+                connect(m_writeTimer, &QTimer::timeout, this, [this]() {
+                    // The peer never read: drop it and keep waiting for the helper.
+                    closeClient();
+                    emit rejected(QStringLiteral("the peer did not read the stored password in time"));
+                });
+            }
+            if (!m_writeTimer->isActive()) {
+                m_writeTimer->start(m_writeTimeoutMs);
+            }
+            return false;
         }
-        p += w;
-        left -= std::size_t(w);
+        if (w <= 0) {
+            closeClient(); // peer went away: keep listening for the real helper
+            return false;
+        }
+        m_sent += std::size_t(w);
     }
-    ::close(fd);
+    closeClient();
     shutdown(); // one shot: wipe, close, unlink
     emit served();
+    return true;
+}
+
+void AskpassServer::closeClient()
+{
+    if (m_writeNotifier) {
+        m_writeNotifier->setEnabled(false);
+        m_writeNotifier->deleteLater();
+        m_writeNotifier = nullptr;
+    }
+    if (m_writeTimer) {
+        m_writeTimer->stop();
+    }
+    if (m_clientFd >= 0) {
+        ::close(m_clientFd);
+        m_clientFd = -1;
+    }
+    m_sent = 0;
 }
 
 void AskpassServer::shutdown()
 {
-    m_secret.reset();
+    closeClient();
+    m_secret.reset(); // wipes
     if (m_notifier) {
         m_notifier->setEnabled(false);
         m_notifier->deleteLater();

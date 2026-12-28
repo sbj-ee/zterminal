@@ -158,6 +158,8 @@ private:
     QString m_primaryWriteText;
     QElapsedTimer m_lastBell;
     int m_beeps = 0;
+    void launchPty(const QString &program, const QStringList &args, const QSize &grid, const QStringList &env,
+                   const QString &label);
     void onSessionFinished(int exitCode, bool crashed);
     void setNeedsInput(bool waiting);
     void markDisconnected(const QString &reason);
@@ -210,6 +212,8 @@ private:
     TerminalView *m_view = nullptr;
     FindBar *m_findBar = nullptr;
     AskpassServer *m_askpass = nullptr;
+    QString m_askpassHelper;
+    quint64 m_startGeneration = 0; // bumped by each deferred start and by shutdown()
     QByteArray m_serialTail; // last bytes received (prompt detection for Send Stored Login)
     QTimer *m_loginWait = nullptr;
     std::unique_ptr<SessionLog> m_log;

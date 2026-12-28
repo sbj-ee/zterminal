@@ -53,6 +53,7 @@ public:
         QByteArray body;
         QList<QPair<QByteArray, QByteArray>> headers;
         bool hang = false; // accept and never answer (timeouts)
+        bool chunked = false; // send the body chunked, without Content-Length
     };
     std::map<QString, Route> routes;
     QStringList requests;
@@ -109,12 +110,25 @@ public:
             return;
         }
         QByteArray out = "HTTP/1.1 " + QByteArray::number(r.status) + (r.status == 200 ? " OK" : " Error") + "\r\n";
-        out += "Content-Length: " + QByteArray::number(r.body.size()) + "\r\n";
+        if (r.chunked) {
+            out += "Transfer-Encoding: chunked\r\n";
+        } else {
+            out += "Content-Length: " + QByteArray::number(r.body.size()) + "\r\n";
+        }
         out += "Connection: close\r\n";
         for (const auto &h : r.headers) {
             out += h.first + ": " + h.second + "\r\n";
         }
-        out += "\r\n" + r.body;
+        out += "\r\n";
+        if (r.chunked) {
+            for (qsizetype off = 0; off < r.body.size(); off += 65536) {
+                const QByteArray part = r.body.mid(off, 65536);
+                out += QByteArray::number(part.size(), 16) + "\r\n" + part + "\r\n";
+            }
+            out += "0\r\n\r\n";
+        } else {
+            out += r.body;
+        }
         s->write(out);
         s->disconnectFromHost();
     }
@@ -1305,6 +1319,67 @@ private slots:
         }
         QTRY_VERIFY(UpdateManager::restorePlan().isEmpty());
     }
+
+    void oversizedApiResponseIsRejected_data()
+    {
+        QTest::addColumn<bool>("chunked");
+        QTest::newRow("Content-Length") << false;
+        QTest::newRow("chunked") << true;
+    }
+
+    void oversizedApiResponseIsRejected()
+    {
+        QFETCH(bool, chunked);
+        MockGitHub gh;
+        serveRelease(gh);
+        MockGitHub::Route &r = gh.routes[QStringLiteral("/latest")];
+        // Valid JSON padded past the 2 MiB cap.
+        QByteArray body = r.body;
+        body.chop(1);
+        body += ",\"pad\":\"" + QByteArray(UpdateChecker::kMaxApiBytes + 1024, 'a') + "\"}";
+        r.body = body;
+        r.chunked = chunked;
+        UpdateChecker c;
+        c.setApiUrl(QUrl(gh.url(QStringLiteral("/latest"))));
+        QSignalSpy done(&c, &UpdateChecker::finished);
+        c.check();
+        QVERIFY(done.wait(10000));
+        const auto res = done.at(0).at(0).value<UpdateChecker::Result>();
+        QCOMPARE(res.outcome, UpdateChecker::Outcome::Error);
+        QVERIFY2(res.error.contains(QStringLiteral("larger than 2 MiB")), qPrintable(res.error));
+    }
+
+    void oversizedDownloadsAreRejected_data()
+    {
+        QTest::addColumn<bool>("chunked");
+        QTest::addColumn<bool>("package");
+        QTest::newRow("SHA256SUMS, Content-Length") << false << false;
+        QTest::newRow("SHA256SUMS, chunked") << true << false;
+    }
+
+    void oversizedDownloadsAreRejected()
+    {
+        QFETCH(bool, chunked);
+        MockGitHub gh;
+        serveRelease(gh);
+        MockGitHub::Route &sums = gh.routes[QStringLiteral("/download/v0.10.0/SHA256SUMS")];
+        sums.body += QByteArray(UpdateDownloader::kMaxSumsBytes, '#');
+        sums.chunked = chunked;
+        const auto rel = ReleaseInfo::fromJson(fixture(QStringLiteral("release-0.10.0.json"), gh.base()));
+        QVERIFY(rel);
+        UpdateDownloader d;
+        QSignalSpy done(&d, &UpdateDownloader::finished);
+        QTemporaryDir dir;
+        d.start(*rel, dir.path());
+        QVERIFY(done.wait(10000));
+        const auto args = done.takeFirst();
+        QVERIFY(!args.at(0).toBool());
+        QVERIFY2(args.at(1).toString().isEmpty(), qPrintable(args.at(1).toString()));
+        QVERIFY2(args.at(2).toString().contains(QStringLiteral("larger than 256 KiB")), qPrintable(args.at(2).toString()));
+        QVERIFY2(!QFile::exists(dir.filePath(QStringLiteral("SHA256SUMS"))), "partial SHA256SUMS left behind");
+        QVERIFY(!gh.requests.contains(QStringLiteral("/download/v0.10.0/") + platformPackageName()));
+    }
+
 };
 
 QTEST_MAIN(TstUpdate)
