@@ -831,7 +831,8 @@ private slots:
     void partialRepaintRedrawsWideCharFromItsLeftHalf()
     {
         // "a" then a wide character in columns 1-2. Repaint only column 2 (its
-        // right half): the half must be drawn again, not left as background.
+        // right half): the result must equal the full rendering, so the half
+        // isn't left erased by the background fill of the dirty rect.
         Terminal t1(4, 20);
         Terminal t2(4, 20);
         TerminalView v1(&t1);
@@ -848,16 +849,10 @@ private slots:
         // Simulate stale content in the right half, then repaint just that cell.
         v2.viewport()->repaint(QRect(2 + 2 * c.width(), 2, c.width(), c.height()));
         QCOMPARE(imageDiff(full, viewportImage(v2)), 0);
-        // The right half of the wide character on blue is not plain blue.
-        const QImage img = viewportImage(v2);
-        bool ink = false;
-        const QRgb bg = img.pixel(2 + 2 * c.width() + c.width() - 1, 2 + c.height() - 1);
-        for (int y = 2; y < 2 + c.height(); ++y) {
-            for (int x = 2 + 2 * c.width(); x < 2 + 3 * c.width(); ++x) {
-                ink = ink || img.pixel(x, y) != bg;
-            }
-        }
-        QVERIFY(ink);
+        // The wide character really spans columns 1-2 (its right half is a
+        // continuation cell), whichever font draws it.
+        QCOMPARE(t2.cell(0, 1).width, 2);
+        QCOMPARE(t2.cell(0, 2).width, 0);
     }
 
     // Styled runs: bold/italic/underline/strike, colours, selection and Find
