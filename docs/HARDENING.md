@@ -16,7 +16,7 @@ On by default for every target (`-DZTERMINAL_HARDENING=OFF` to skip):
 Check a Linux build with `readelf -d build/app/zterminal | grep -E 'BIND_NOW|FLAGS'`,
 `readelf -h … | grep DYN` (PIE) and `readelf -lW … | grep GNU_RELRO`.
 
-macOS signing (`cmake/MacDeploy.cmake.in`): every nested framework, dylib,
+macOS packaging (`cmake/MacDeploy.cmake.in`): every nested framework, dylib,
 plugin and helper is ad-hoc signed with the **same** identity (`codesign -s -`),
 then the `.app` last. Ad-hoc builds intentionally **omit** `--options runtime`
 (hardened runtime). Hardened runtime turns on library validation, which
@@ -27,13 +27,13 @@ the v1.3.0 Mac launch crash. v1.2.0 signed without hardened runtime and worked.
 diverge, or if ad-hoc + hardened runtime creeps back in. CI still launches the
 signed app as a smoke test.
 
-A **Developer ID** signature and **notarization** need Stephen's Apple
-Developer account; until then Gatekeeper still asks on first launch. To add
-them later: import the Developer ID Application certificate into the runner
-keychain (a secret), replace `-` with the identity, add `--options runtime`
-and `--timestamp`, then `xcrun notarytool submit --wait` and
-`xcrun stapler staple` the .dmg. With a real Team ID, hardened runtime is fine
-because every nested binary shares that Team ID.
+Tagged releases (`.github/workflows/release.yml`, `tools/macos_sign_notarize.sh`)
+replace the ad-hoc signature with a **Developer ID** signature, using
+`--options runtime` and `--timestamp` inside-out and no entitlements. The app
+and the DMG are notarized and stapled. With a real Team ID, hardened runtime
+works because every nested binary shares that Team ID. If any of the six Apple
+repository secrets is missing, the release fails without publishing. See
+[Apple Developer ID signing (maintainers)](../README.md#apple-developer-id-signing-maintainers).
 
 ## Warnings and static analysis
 

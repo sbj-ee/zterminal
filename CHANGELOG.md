@@ -8,6 +8,14 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.14.1 — 2026-12-31
+
+### Changed
+- **macOS signing and notarization.** Release builds sign the app, its bundled libraries, Qt frameworks and plugins, and the `zterminal-askpass` helper with an Apple Developer ID inside-out, using the hardened runtime and no entitlements. The app and the DMG are notarized by Apple and stapled before checksums are written. A release fails before publishing if any of the six required Apple repository secrets is missing. Pull request and local builds remain ad-hoc signed. `tools/macos/check-bundle.sh` accepts the signature directory and the stapled notarization ticket.
+
+### Tests
+- `macos_bundle_checker`: accepts ad-hoc signed bundles, signature directories, and a regular-file notarization ticket; rejects invalid ticket and signature entries, mismatched signatures, and releases missing any Apple secret; checks inside-out signing order.
+
 ## 1.14.0 — 2026-12-28
 
 ### Added

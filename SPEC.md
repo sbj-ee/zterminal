@@ -97,7 +97,6 @@ Deliberate, from README "Status and known gaps" and `docs/PLAN.md`:
   hyperlinks / click-to-open URLs, sixel/kitty graphics, vttest/esctest
   conformance baseline.
 - Platforms: no Windows, no Intel Mac, no Linux arm64 package.
-- macOS app is ad-hoc signed, not Developer ID signed or notarized.
 - Session groups are launch lists only (no per-member title/command/cwd,
   nesting, sidebar, or group export/import).
 
@@ -518,6 +517,10 @@ prompt; `zterminal.app` at the root next to an `Applications` symlink.
   environment **`release`** (no repository-wide copies).
 - `release` environment protection (repository settings, not in git): required
   reviewer **sbj-ee**; deployments limited to tags matching `v*`.
+- Apple signing: six **repository** secrets, `MACOS_CERT_P12_BASE64`,
+  `MACOS_CERT_PASSWORD`, `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID` and
+  `ASC_KEY_P8_BASE64`, used only by the release workflow's macOS job. All are
+  required; the release fails if any is missing.
 - Key generation/rotation procedure: `docs/RELEASING.md`. Rotation means old
   clients cannot verify new releases and must install once by hand.
 
@@ -537,9 +540,12 @@ prompt; `zterminal.app` at the root next to an `Applications` symlink.
      `scripts/check-version.sh --tag vX.Y.Z`; install deps; assert tag ==
      version; `packaging/arch/build-pkg.sh`; check and install the package;
      `SHA256SUMS.arch`; provenance; artifact `zterminal-release-arch`.
-   - **macos** (`macos-15`): same checks; configure arm64 / 14.0; build; ctest;
-     `cpack -G DragNDrop`; `SHA256SUMS.macos`; mount and `check-bundle.sh` +
-     `codesign --verify`; provenance; artifact `zterminal-release-macos`.
+   - **macos** (`macos-15`): same checks plus the six Apple secrets; configure
+     arm64 / 14.0; build; ctest; `cpack -G DragNDrop`; Developer ID sign and
+     notarize the app and DMG (`tools/macos_sign_notarize.sh`); mount and
+     `check-bundle.sh` + `codesign --verify` + `stapler validate` + `spctl`;
+     `SHA256SUMS.macos`; provenance; artifact `zterminal-release-macos`; always
+     remove the temporary keychain and key files.
    - **publish** (`ubuntu-24.04`, `environment: release`, `contents: write`):
      **waits for sbj-ee to approve the deployment** (Actions → run → Review
      deployments). Concatenates the three checksum files into `SHA256SUMS`
@@ -781,7 +787,7 @@ To rebuild a released version as closely as the repository allows:
 4. Compare tool versions with the release run's log (runner image version,
    compiler identification, apt/brew package versions). Builds are **not
    bit-for-bit reproducible**: the toolchain floats (§5.2), the `.dmg` is
-   ad-hoc signed per build, and no `SOURCE_DATE_EPOCH` is set.
+   signed per build, and no `SOURCE_DATE_EPOCH` is set.
 5. The provenance attestation (`gh attestation verify`) identifies the
    workflow run that produced a published package.
 

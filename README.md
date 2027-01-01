@@ -6,10 +6,10 @@ A PuTTY-like terminal emulator for **Linux (amd64)** and **macOS Apple Silicon**
 built with C++20, Qt 6 Widgets, and
 [libvterm](https://www.leonerd.org.uk/code/libvterm/).
 
-**1.14.0** — local shell, SSH, and serial sessions with tabs, an encrypted password
+**1.14.1** — local shell, SSH, and serial sessions with tabs, an encrypted password
 vault, session logging, safe paste, Find, keepalive/reconnect, signed in-app
 updates, and brand color themes with a theme editor. The version is shown in
-the window title (`zterminal 1.14.0 — <session>`), in Help → About and by
+the window title (`zterminal 1.14.1 — <session>`), in Help → About and by
 `zterminal --version`. Release history: [CHANGELOG.md](CHANGELOG.md). Design
 notes: [docs/PLAN.md](docs/PLAN.md). Build and release specification:
 [SPEC.md](SPEC.md).
@@ -147,7 +147,7 @@ filled in are in [docs/THEMES.md](docs/THEMES.md).
 | | Linux (Debian/Ubuntu) | Linux (Arch / Omarchy) | macOS |
 |---|---|---|---|
 | Package | `zterminal_<ver>_amd64.deb` | `zterminal-<ver>-1-x86_64.pkg.tar.zst` | `zterminal-<ver>-Darwin.dmg` (Apple Silicon / arm64, macOS 14+) |
-| Signing | distro packages | distro packages | ad-hoc signed `.app` — first launch: right-click → **Open** (or System Settings → Privacy & Security → Open Anyway) |
+| Signing | distro packages | distro packages | Developer ID signed and notarized by Apple |
 | Notes | needs `dialout` for serial | needs `uucp` for serial | Local Network permission prompt; local shell starts in `$HOME` as a **login** shell (Homebrew on PATH); Ctrl-C works |
 
 ## Install
@@ -178,9 +178,14 @@ sudo pacman -U ./zterminal-*-1-x86_64.pkg.tar.zst
 # Serial consoles: sudo usermod -aG uucp $USER      # then log out and back in
 ```
 
-**macOS:** open the `.dmg`, drag **zterminal** to Applications. On first launch,
-right-click → Open. Allow Local Network access when prompted if you use SSH / LAN
-tools from a local shell.
+**macOS:** open the `.dmg` and drag **zterminal** to Applications. Starting with
+1.14.1, release DMGs and the zterminal app are signed with an Apple Developer ID
+and notarized by Apple, so the app opens normally. Allow Local Network access
+when prompted if you use SSH / LAN tools from a local shell.
+
+macOS releases before 1.14.1, and local builds, are ad-hoc signed and not
+notarized. For those, right-click **zterminal** and choose **Open**, or use
+System Settings → Privacy & Security → **Open Anyway**.
 
 ### Verifying a release
 
@@ -209,10 +214,16 @@ second proves your package matches it. The trusted comment it prints must be
 updater (from 1.6.4) refuses any other, and downloads only from
 `github.com/sbj-ee/zterminal/releases/download/vX.Y.Z/` (following redirects
 only to GitHub's release-asset hosts). Releases before 1.3.0 are not signed
-(see "Upgrading from 1.0.x" above). The macOS `.app` is ad-hoc signed and not
-notarized, which is why Gatekeeper asks on first launch; see
-[docs/HARDENING.md](docs/HARDENING.md) for why it is signed without the hardened
-runtime.
+(see "Upgrading from 1.0.x" above).
+
+Starting with 1.14.1, macOS releases are also signed with an Apple Developer ID
+and notarized by Apple. To check the downloaded DMG, run:
+
+```sh
+codesign --verify --verbose=2 zterminal-*-Darwin.dmg
+xcrun stapler validate zterminal-*-Darwin.dmg
+spctl -a -t open --context context:primary-signature -vv zterminal-*-Darwin.dmg
+```
 
 ## Usage
 
@@ -509,8 +520,6 @@ design notes in [docs/PLAN.md](docs/PLAN.md):
   tabs and windows opened from inside the app share one unlock.
 - **Not implemented:** OSC 52 clipboard read (never allowed), OSC 8 hyperlinks and click-to-open URLs, sixel/kitty graphics, Telnet / raw
   TCP, PuTTY session import.
-- **macOS:** Apple Silicon only (macOS 14+); the app is ad-hoc signed, not
-  Developer ID signed or notarized, so first launch needs right-click → Open.
 - **Platforms:** Linux amd64 and macOS arm64 only; no Windows, no Intel Mac, no
   Linux arm64 package.
 
@@ -606,6 +615,67 @@ Pushing a `vX.Y.Z` tag that matches `project(zterminal VERSION …)` runs
 `.github/workflows/release.yml`, which builds and publishes all three packages plus
 `SHA256SUMS` and its minisign signature. Signing needs a one-time key setup:
 see [docs/RELEASING.md](docs/RELEASING.md).
+
+### Apple Developer ID signing (maintainers)
+
+Before pushing a release tag, add all six secrets below under the repository's
+**Settings → Secrets and variables → Actions → Repository secrets**. They are
+repository secrets, not secrets of the `release` environment.
+
+| Secret | Format |
+| --- | --- |
+| `MACOS_CERT_P12_BASE64` | Base64 of a Developer ID Application certificate and its private key, exported as a `.p12` file |
+| `MACOS_CERT_PASSWORD` | The password chosen when exporting that `.p12` file |
+| `APPLE_TEAM_ID` | The 10-character Apple Developer Team ID |
+| `ASC_KEY_ID` | The App Store Connect API key ID |
+| `ASC_ISSUER_ID` | The App Store Connect issuer ID (a UUID) |
+| `ASC_KEY_P8_BASE64` | Base64 of the downloaded `AuthKey_XXXX.p8` file |
+
+To create them:
+
+1. In the Apple Developer account, create a **Developer ID Application**
+   certificate if you do not already have one, and install it in the login
+   keychain.
+2. In Keychain Access, open **login**, select **My Certificates**, expand the
+   Developer ID Application certificate so its private key is included, and
+   export it as a `.p12` file with a password. That password is
+   `MACOS_CERT_PASSWORD`.
+3. Encode the `.p12` file and copy the result:
+
+   ```sh
+   base64 -i cert.p12 | pbcopy
+   ```
+
+   Save it as `MACOS_CERT_P12_BASE64`.
+4. The Team ID is shown under Membership details in the Apple Developer
+   account. Save it as `APPLE_TEAM_ID`.
+5. In App Store Connect, open **Users and Access > Integrations > App Store
+   Connect API**, and create a key with the **Developer** role. Download the
+   `AuthKey_XXXX.p8` file. Apple lets you download it only once. The key ID is
+   `ASC_KEY_ID`, and the issuer ID on that page is `ASC_ISSUER_ID`.
+6. Encode the `.p8` file and save it as `ASC_KEY_P8_BASE64`:
+
+   ```sh
+   base64 -i AuthKey_XXXX.p8 | pbcopy
+   ```
+
+The tagged release workflow fails before building if any of these secrets is
+missing. Its error names the missing secrets, and nothing is published. There
+is no fallback to an unsigned or ad-hoc release. If signing, notarization,
+stapling, or a Gatekeeper check fails, the release also fails.
+
+The workflow imports the certificate into a temporary keychain and signs
+inside-out with the hardened runtime: libraries, Qt plugins, frameworks, the
+`zterminal-askpass` helper, and finally the app. No entitlements are used;
+shells, SSH, and tmux run as separate processes. The app and then the DMG are
+notarized and stapled, and `stapler` and `spctl` must accept both before the
+checksums are written. The temporary keychain and decoded key files are
+deleted whether the job succeeds or fails.
+
+Pull request and push CI, as well as local `cpack` builds, use ad-hoc signing
+and need none of these secrets. The minisign signature on `SHA256SUMS` is
+separate and unchanged: the publish job still signs it with the secrets in the
+protected `release` environment (see [docs/RELEASING.md](docs/RELEASING.md)).
 
 ## Version bumps
 
