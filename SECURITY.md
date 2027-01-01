@@ -59,7 +59,8 @@ for Updates) moves you to it.
 - Vulnerabilities in the system `ssh`, Qt, libsodium or the OS. Report those
   upstream; do report it here if zterminal's use of them is the problem.
 - Sessions you configure yourself with unsafe SSH options.
-- macOS Gatekeeper prompts: the `.app` is ad-hoc signed and not notarized
+- macOS Gatekeeper prompts for releases before 1.14.1 or for local
+  builds: those apps are ad-hoc signed and not notarized
   (see `docs/HARDENING.md`).
 
 ## Verifying a release

@@ -175,3 +175,7 @@ if(TARGET Qt6::DBus AND ZTERMINAL_XVFB_RUN AND ZTERMINAL_DBUS_RUN_SESSION)
 else()
   message(STATUS "zterminal: tst_globalmenu skipped (needs Qt6::DBus, xvfb-run, dbus-run-session)")
 endif()
+
+add_test(NAME macos_bundle_checker
+         COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/test-macos-bundle.py)
+set_tests_properties(macos_bundle_checker PROPERTIES TIMEOUT 120)

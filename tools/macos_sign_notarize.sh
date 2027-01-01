@@ -186,10 +186,7 @@ save_search_list() {
 }
 
 cmd_setup_keychain() {
-  local name
-  for name in "${secret_names[@]}"; do
-    [[ -n "${!name:-}" ]] || die "$name is empty; refusing to set up signing"
-  done
+  cmd_detect
   [[ -n "${RUNNER_TEMP:-}" ]] || die "RUNNER_TEMP is not set"
 
   mkdir -p "$state_dir"
