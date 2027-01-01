@@ -112,6 +112,18 @@ jobs:
       - name: Check version and changelog for this tag
         run: scripts/check-version.sh --tag "${GITHUB_REF_NAME}"
 
+      # Repository secrets, not environment secrets. Fail before building if
+      # any is missing: releases never fall back to an ad-hoc signed DMG.
+      - name: Require Apple Developer ID secrets
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: tools/macos_sign_notarize.sh detect
+
       - name: Install Qt + build tools (brew)
         run: brew install qt cmake ninja libsodium pkg-config socat
 
@@ -144,21 +156,67 @@ jobs:
         run: |
           cd build
           cpack -G DragNDrop
-          dmg="zterminal-${VERSION}-Darwin.dmg"
-          test -f "$dmg"
-          shasum -a 256 "$dmg" | sed 's/  /  /' > SHA256SUMS.macos
-          cat SHA256SUMS.macos
+          test -f "zterminal-${VERSION}-Darwin.dmg"
+
+      - name: Import the Developer ID certificate
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: tools/macos_sign_notarize.sh setup-keychain
+
+      # Replaces the ad-hoc signature inside-out, notarizes and staples the app
+      # and the DMG, and fails the release if any signing or Gatekeeper check
+      # fails.
+      - name: Developer ID sign and notarize the DMG
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: tools/macos_sign_notarize.sh notarize-dmg "build/zterminal-${VERSION}-Darwin.dmg"
 
       - name: Verify .dmg
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          dmg=$(ls build/zterminal-*-Darwin.dmg)
+          dmg="build/zterminal-${VERSION}-Darwin.dmg"
           mnt=$(mktemp -d)
           hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
           trap 'hdiutil detach "$mnt" -quiet || true' EXIT
           test -d "$mnt/zterminal.app"
+          test -L "$mnt/Applications"
+          test -f "$mnt/zterminal.app/Contents/CodeResources"
           tools/macos/check-bundle.sh "$mnt/zterminal.app"
           codesign --verify --deep --strict --verbose=2 "$mnt/zterminal.app"
+          while IFS= read -r -d '' f; do
+            [[ "$(file -b "$f")" == *Mach-O* ]] || continue
+            info="$(codesign -dv --verbose=4 "$f" 2>&1)"
+            team="$(printf '%s\n' "$info" | sed -n 's/^TeamIdentifier=//p' | head -1)"
+            if [[ -z "$APPLE_TEAM_ID" || "$team" != "$APPLE_TEAM_ID" ]] \
+               || ! printf '%s\n' "$info" | grep -Eq 'flags=[^ ]*runtime'; then
+              echo "::error::Expected a hardened-runtime signature for APPLE_TEAM_ID: ${f#"$mnt"/}"
+              exit 1
+            fi
+          done < <(find "$mnt/zterminal.app/Contents" -type f -print0)
+          codesign --verify --verbose=2 "$dmg"
+          xcrun stapler validate "$mnt/zterminal.app"
+          xcrun stapler validate "$dmg"
+          spctl -a -vv "$mnt/zterminal.app"
+          spctl -a -t open --context context:primary-signature -vv "$dmg"
+
+      # After signing, notarization, and stapling, so the checksum covers the
+      # final DMG that is uploaded and later published.
+      - name: Checksum .dmg
+        run: |
+          cd build
+          dmg="zterminal-${VERSION}-Darwin.dmg"
+          test -f "$dmg"
+          shasum -a 256 "$dmg" > SHA256SUMS.macos
+          cat SHA256SUMS.macos
 
       - name: Attest build provenance (.dmg)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -173,6 +231,13 @@ jobs:
             build/zterminal-*-Darwin.dmg
             build/SHA256SUMS.macos
           if-no-files-found: error
+
+      - name: Remove the temporary signing keychain and key files
+        if: always()
+        run: |
+          if [ -f tools/macos_sign_notarize.sh ]; then
+            tools/macos_sign_notarize.sh cleanup
+          fi
 
   arch:
     name: Build Arch Linux ${{ github.ref_name }}

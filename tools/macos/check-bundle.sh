@@ -36,10 +36,47 @@ for need in Contents/Resources/zterminal.icns Contents/Resources/qt.conf \
             Contents/MacOS/zterminal-askpass; do
   [[ -e "$app/$need" ]] || { echo "MISSING $need"; hits=$((hits + 1)); }
 done
+# Code signatures store their seal in Contents/_CodeSignature/CodeResources.
+# stapler adds the notarization ticket to Contents/CodeResources after signing.
+ticket="$app/Contents/CodeResources"
+if [[ -e "$ticket" || -L "$ticket" ]]; then
+  if [[ ! -f "$ticket" || -L "$ticket" ]]; then
+    echo "BAD BUNDLE: Contents/CodeResources must be a regular file"
+    hits=$((hits + 1))
+  fi
+fi
+signature_dir="$app/Contents/_CodeSignature"
+if [[ -e "$signature_dir" || -L "$signature_dir" ]]; then
+  if [[ ! -d "$signature_dir" || -L "$signature_dir" ]]; then
+    echo "BAD BUNDLE: Contents/_CodeSignature must be a directory"
+    hits=$((hits + 1))
+  elif [[ ! -f "$signature_dir/CodeResources" || -L "$signature_dir/CodeResources" ]]; then
+    echo "BAD BUNDLE: Contents/_CodeSignature/CodeResources must be a regular file"
+    hits=$((hits + 1))
+  fi
+fi
+# PlistBuddy is part of macOS; python3 lets the same checker run on Linux.
+read_plist() {
+  if [[ -x /usr/libexec/PlistBuddy ]]; then
+    /usr/libexec/PlistBuddy -c "Print $1" "$app/Contents/Info.plist" 2>/dev/null
+  else
+    python3 - "$app/Contents/Info.plist" "$1" <<'PY'
+import plistlib, sys
+try:
+    with open(sys.argv[1], "rb") as f:
+        value = plistlib.load(f)[sys.argv[2]]
+except Exception:
+    sys.exit(1)
+if not isinstance(value, str):
+    sys.exit(1)
+print(value)
+PY
+  fi
+}
 # Local Network privacy (macOS 15+): empty CFBundleIdentifier or a missing usage
 # description makes LAN access from the local shell fail with "No route to host"
 # and never prompts (Apple TN3179).
-bid="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist" 2>/dev/null || true)"
+bid="$(read_plist CFBundleIdentifier 2>/dev/null || true)"
 if [[ -z "$bid" ]]; then
   echo "MISSING/EMPTY Info.plist CFBundleIdentifier (need ee.sbj.zterminal)"
   hits=$((hits + 1))
@@ -47,7 +84,7 @@ elif [[ "$bid" != "ee.sbj.zterminal" ]]; then
   echo "UNEXPECTED CFBundleIdentifier='$bid' (expected ee.sbj.zterminal)"
   hits=$((hits + 1))
 fi
-if ! /usr/libexec/PlistBuddy -c 'Print NSLocalNetworkUsageDescription' "$app/Contents/Info.plist" >/dev/null 2>&1; then
+if ! read_plist NSLocalNetworkUsageDescription >/dev/null 2>&1; then
   echo "MISSING Info.plist NSLocalNetworkUsageDescription"
   hits=$((hits + 1))
 fi
