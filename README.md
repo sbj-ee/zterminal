@@ -106,8 +106,13 @@ SSH itself.
     `/usr/bin/zterminal` (for example `~/.local/bin/zterminal`), missing
     `pkexec` or `pacman`, a dismissed password prompt, or a failed install
     keeps the verified package and shows `sudo pacman -U <package>`.
-  - **macOS:** same checks for `zterminal-<ver>-Darwin.dmg`, then opens the
-    disk image for a drag-to-Applications install (no automated replace).
+  - **macOS:** same checks for `zterminal-<ver>-Darwin.dmg`, then replaces the
+    installed `zterminal.app` in place and offers **Restart Now** or **Later**;
+    the restart reopens every window with all of its tabs. The previous copy is
+    kept until the new version starts and is restored if the new version can't
+    be started. If the install location isn't writable, zterminal is running
+    from a disk image or a temporary (translocated) copy, or the replacement
+    fails, the updater opens the disk image for a drag-to-Applications install.
   - **Upgrading from 1.0.x:** 1.0.x only checks SHA-256, so install the first
     signed release by hand once (verify it as below); updates after that are
     signature-checked.

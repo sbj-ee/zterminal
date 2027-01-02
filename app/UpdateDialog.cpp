@@ -60,8 +60,8 @@ UpdateDialog::UpdateDialog(const ReleaseInfo &release, const QString &currentVer
     how->setWordWrap(true);
     if (installable) {
 #if defined(Q_OS_MACOS)
-        how->setText(QStringLiteral("<small>Install downloads %1 and the signed SHA256SUMS, checks the signature and the SHA256, then opens "
-                                    "the disk image so you can drag <tt>zterminal.app</tt> to Applications.</small>")
+        how->setText(QStringLiteral("<small>Install downloads %1 and the signed SHA256SUMS, checks the signature and the SHA256, then replaces "
+                                    "<tt>zterminal.app</tt> in place and offers to restart.</small>")
                          .arg(pkg->name.toHtmlEscaped()));
 #else
         const QString command = linuxPackageKind() == LinuxPackageKind::Arch ? QStringLiteral("pkexec pacman -U")

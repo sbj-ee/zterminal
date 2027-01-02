@@ -31,6 +31,7 @@ add_library(zterminal_core STATIC
   Scrollback.cpp Scrollback.hpp
   PasteGuard.cpp PasteGuard.hpp
   Update.cpp Update.hpp
+  MacUpdate.cpp MacUpdate.hpp
   UpdateSigningKey.cpp
   Minisign.cpp Minisign.hpp
   UpdateChecker.cpp UpdateChecker.hpp
