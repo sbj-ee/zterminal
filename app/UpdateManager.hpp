@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MacUpdate.hpp"
 #include "Update.hpp"
 #include "RestoreFile.hpp"
 #include "UpdateChecker.hpp"
@@ -13,6 +14,7 @@
 
 class QProcess;
 class QProgressDialog;
+class QThread;
 #include <QTemporaryDir>
 class QWidget;
 
@@ -23,7 +25,7 @@ class UpdateDialog;
 
 // One per process: Help > Check for Updates, the automatic check shortly
 // after startup (Preferences, at most once a day), the dialog and the install:
-// download package + SHA256SUMS -> verify -> install (Linux: pkexec apt; macOS: open .dmg) -> restart.
+// download package + SHA256SUMS -> verify -> install (Linux: pkexec apt; macOS: replace the app bundle) -> restart.
 // Every dialog is opened non-modally-blocking (open(), not exec()) so the flow
 // is testable; objectNames: updateDialog, updateProgress, updateMessage,
 // updateRestart.
@@ -35,6 +37,7 @@ public:
     Q_ENUM(Stage)
 
     static UpdateManager &instance();
+    ~UpdateManager() override;
 
     // Help > Check for Updates: always reports (latest / error / dialog).
     void checkNow(QWidget *parent);
@@ -57,6 +60,8 @@ public:
     // Tests: called instead of relaunching + quitting.
     void setRestartHandlerForTests(std::function<void()> fn) { m_restartHandler = std::move(fn); }
     void resetForTests();
+    // Tests: enable the macOS installer with a test bundle and command runner.
+    void setMacInstallerForTests(bool on, const QString &bundle = QString(), macupdate::Runner runner = {});
 
     // The install command for a downloaded package (program, args); exposed for tests.
     // Absolute paths only: {"/usr/bin/pkexec", "/usr/bin/apt", "install", "-y", <absolute .deb path>}.
@@ -101,6 +106,11 @@ private:
     void startDownload();
     void onDownloadFinished(bool ok, const QString &debPath, const QString &error);
     void runInstaller();
+    void runMacInstaller(const QString &staged);
+    void finishMacInstall(const macupdate::Result &result);
+    void openMacDiskImage(const QString &why);
+    void restartMac();
+    void stopMacThread();
     void onInstallerFinished(int exitCode, bool crashed);
     void offerRestart();
     void restart();
@@ -127,6 +137,12 @@ private:
     Stage m_stage = Stage::Idle;
     bool m_manual = false;
     bool m_startupScheduled = false;
+    bool m_macForTests = false;
+    QString m_macBundleForTests;
+    macupdate::Runner m_macRunnerForTests;
+    QThread *m_macThread = nullptr;
+    std::shared_ptr<macupdate::Control> m_macControl;
+    QString m_macUpdatedBundle;
 };
 
 } // namespace zterminal

@@ -619,8 +619,18 @@ after a release.
   pkexec dismissed 126 / not authorised 127, pacman failure); the fallback
   message names the verified `.pkg.tar.zst` and `sudo pacman -U`. The dialog
   text and messages say pacman / Arch package, never apt / `.deb`.
-- **Install, macOS:** same verification, then opens the `.dmg` for a
-  drag-to-Applications install (no automated replace).
+- **Install, macOS:** same verification and private copy. Mounts the `.dmg`
+  read-only with `hdiutil attach` (argument lists, no shell), checks the bundle
+  identifier and that the app is the release's newer version, copies it with
+  `ditto` to a private folder beside the installed app, verifies its code
+  signature, and detaches the image. Swaps the bundles with
+  `renamex_np(RENAME_SWAP)`, or two renames if the file system doesn't support
+  it, and offers Restart Now / Later. Restart passes `--restore FILE` as on
+  Linux. The previous bundle is kept until the new version starts and is
+  restored if restarting fails. If the location isn't writable, the app is
+  translocated or runs from a disk image, or installation fails, opens the
+  `.dmg` for a drag-to-Applications install. A package whose checksum changed
+  after verification is refused.
 - Releases before 1.3.0 are unsigned; 1.0.x clients only check SHA-256.
 
 ## 10. Runtime files and configuration

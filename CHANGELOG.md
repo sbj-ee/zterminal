@@ -8,6 +8,11 @@ tagged `vX.Y.Z`, published by `.github/workflows/release.yml`, and signed with
 minisign (from 1.3.0; see [docs/RELEASING.md](docs/RELEASING.md)). The entries
 below 1.5.1 are summarized from the GitHub Releases and tags.
 
+## 1.14.2 — 2027-01-01
+
+### Changed
+- **macOS in-place updates.** The updater replaces zterminal.app from the verified disk image and offers **Restart Now** or **Later**. The previous copy is kept until the new version starts. If zterminal can't replace itself, it opens the disk image for a manual install, as before.
+
 ## 1.14.1 — 2026-12-31
 
 ### Changed

@@ -9,6 +9,10 @@
 
 #include <QApplication>
 #include <QMessageBox>
+#if defined(Q_OS_MACOS)
+#include "MacUpdate.hpp"
+#include <QTimer>
+#endif
 #include <QSettings>
 
 #include <cstdio>
@@ -102,6 +106,14 @@ int main(int argc, char *argv[])
                      zterminal::usageText().toLocal8Bit().constData());
         return 2;
     }
+
+#if defined(Q_OS_MACOS)
+    // Remove the previous copy kept by an in-place update once the event loop runs.
+    QTimer::singleShot(0, &app, [] {
+        zterminal::macupdate::recover(zterminal::macupdate::bundleOf(QCoreApplication::applicationFilePath()),
+                                      QString::fromLatin1(zterminal::kVersionString));
+    });
+#endif
 
     if (request.kind == zterminal::LaunchRequest::Kind::Group) {
         // The group's first window lives until closed (WA_DeleteOnClose), like File > New Window.

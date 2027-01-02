@@ -15,10 +15,14 @@
 #include <QProcess>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QSysInfo>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QTabWidget>
 #include <QTimer>
 #include <QUrl>
+
+#include <exception>
 
 namespace zterminal {
 
@@ -49,6 +53,7 @@ UpdateManager::UpdateManager(QObject *parent)
 {
     connect(m_checker, &UpdateChecker::finished, this, &UpdateManager::onCheckFinished);
     connect(m_downloader, &UpdateDownloader::finished, this, &UpdateManager::onDownloadFinished);
+    connect(qApp, &QCoreApplication::aboutToQuit, this, &UpdateManager::stopMacThread);
     connect(m_downloader, &UpdateDownloader::progress, this, [this](const QString &name, qint64 got, qint64 total) {
         if (!m_progress) {
             return;
@@ -61,6 +66,34 @@ UpdateManager::UpdateManager(QObject *parent)
             m_progress->setMaximum(0); // busy
         }
     });
+}
+
+UpdateManager::~UpdateManager()
+{
+    stopMacThread();
+}
+
+void UpdateManager::stopMacThread()
+{
+    if (!m_macThread) {
+        return;
+    }
+    QThread *thread = m_macThread;
+    m_macThread = nullptr;
+    if (m_macControl) {
+        std::lock_guard<std::mutex> guard(m_macControl->mutex);
+        m_macControl->canceled = true;
+    }
+    disconnect(thread, nullptr, this, nullptr);
+    thread->wait();
+    delete thread;
+}
+
+void UpdateManager::setMacInstallerForTests(bool on, const QString &bundle, macupdate::Runner runner)
+{
+    m_macForTests = on;
+    m_macBundleForTests = bundle;
+    m_macRunnerForTests = std::move(runner);
 }
 
 void UpdateManager::setStage(Stage s)
@@ -79,6 +112,11 @@ void UpdateManager::setInstallerForTests(const QString &program, const QStringLi
 
 void UpdateManager::resetForTests()
 {
+    stopMacThread();
+    m_macForTests = false;
+    m_macBundleForTests.clear();
+    m_macRunnerForTests = {};
+    m_macUpdatedBundle.clear();
     m_checker->abort();
     m_downloader->cancel();
     m_tmp.reset();
@@ -231,6 +269,13 @@ void UpdateManager::startCheck(QWidget *parent, bool manual)
     }
     m_parent = parent;
     m_manual = manual;
+    if (!m_macUpdatedBundle.isEmpty()) {
+        if (manual) {
+            message(QStringLiteral("Check for Updates"),
+                    QStringLiteral("An update was installed. Restart zterminal to use the new version."), false);
+        }
+        return;
+    }
     setStage(Stage::Checking);
     m_checker->check();
 }
@@ -358,25 +403,13 @@ void UpdateManager::runInstaller()
         args << staged;
     } else {
 #if defined(Q_OS_MACOS)
-        // macOS: open the verified .dmg so the user can drag zterminal.app to
-        // Applications. Automated replacement of a signed app bundle is out of
-        // scope (no pkexec/apt equivalent here).
-        setStage(Stage::Installing);
-        const QUrl dmgUrl = QUrl::fromLocalFile(staged);
-        if (!QDesktopServices::openUrl(dmgUrl)) {
-            fallback(QStringLiteral("Couldn't open %1. Open it from Finder and drag zterminal.app to Applications.")
-                         .arg(m_debPath));
-            return;
-        }
-        setStage(Stage::Done);
-        m_lastMessage = QStringLiteral(
-            "zterminal %1 was downloaded and verified. The disk image is open — drag "
-            "zterminal.app to Applications, then quit and reopen zterminal.")
-                            .arg(m_release.tag);
-        message(QStringLiteral("Update Ready"), m_lastMessage, false);
-        emit installFinished(true, m_lastMessage);
+        runMacInstaller(staged);
         return;
 #else
+        if (m_macForTests) {
+            runMacInstaller(staged);
+            return;
+        }
         // Debian/Ubuntu: pkexec apt install; Arch (Omarchy): pkexec pacman -U.
         m_installKind = linuxPackageKind();
         const QStringList cmd = installCommand(staged, m_installKind);
@@ -417,6 +450,145 @@ void UpdateManager::runInstaller()
         }
     });
     m_installer->start(program, args); // argv list, no shell
+}
+
+void UpdateManager::openMacDiskImage(const QString &why)
+{
+    // Keep the verified download for a manual install, even after quitting.
+    const QString dmg = m_debPath;
+    if (m_tmp) {
+        m_tmp->setAutoRemove(false);
+    }
+    m_installDir.reset();
+    if (dmg.isEmpty() || !QDesktopServices::openUrl(QUrl::fromLocalFile(dmg))) {
+        const QString problem = QStringLiteral("Couldn't open %1. Open it from Finder and drag zterminal.app to "
+                                               "Applications.")
+                                    .arg(dmg);
+        fallback(why.isEmpty() ? problem : why + QLatin1Char('\n') + problem);
+        return;
+    }
+    setStage(Stage::Done);
+    m_lastMessage = QStringLiteral("zterminal couldn't replace itself: %1\n\n").arg(why)
+                    + QStringLiteral("zterminal %1 was downloaded and verified. The disk image is open — drag "
+                                     "zterminal.app to Applications, then quit and reopen zterminal.")
+                          .arg(m_release.tag);
+    message(QStringLiteral("Update Ready"), m_lastMessage, false);
+    emit installFinished(true, m_lastMessage);
+}
+
+void UpdateManager::runMacInstaller(const QString &staged)
+{
+    setStage(Stage::Installing);
+    const QString bundle =
+        m_macForTests ? m_macBundleForTests : macupdate::bundleOf(QCoreApplication::applicationFilePath());
+    if (const QString why = macupdate::whyNot(bundle); !why.isEmpty()) {
+        openMacDiskImage(why);
+        return;
+    }
+
+    macupdate::Request request;
+    request.dmg = staged;
+    request.sha256 = m_downloader->verifiedSha256();
+    request.bundle = bundle;
+    request.releaseVersion = m_release.versionString();
+    request.currentVersion = m_currentVersion;
+    request.tempRoot = QDir::tempPath();
+    request.systemVersion = QSysInfo::productVersion();
+
+    m_progress = new QProgressDialog(
+        QStringLiteral("Installing %1\u2026").arg(QFileInfo(m_debPath).fileName()), QString(), 0, 0, m_parent);
+    m_progress->setObjectName(QStringLiteral("updateProgress"));
+    m_progress->setWindowTitle(QStringLiteral("Updating zterminal"));
+    m_progress->setAttribute(Qt::WA_DeleteOnClose);
+    m_progress->setMinimumDuration(0);
+    m_progress->setCancelButton(nullptr);
+    m_progress->open();
+
+    struct Job {
+        macupdate::Result result;
+    };
+    auto job = std::make_shared<Job>();
+    m_macControl = std::make_shared<macupdate::Control>();
+    const auto control = m_macControl;
+    const macupdate::Runner runner = m_macForTests ? m_macRunnerForTests : macupdate::Runner();
+    QThread *thread = QThread::create([job, request, runner, control] {
+        try {
+            job->result = macupdate::install(request, runner, {}, control);
+        } catch (const std::exception &e) {
+            job->result.error = QString::fromLocal8Bit(e.what());
+        } catch (...) {
+            job->result.error = QStringLiteral("The update stopped unexpectedly.");
+        }
+    });
+    m_macThread = thread;
+    connect(thread, &QThread::finished, this, [this, thread, job, bundle] {
+        thread->wait();
+        if (m_macThread == thread) {
+            m_macThread = nullptr;
+        }
+        thread->deleteLater();
+        m_macControl.reset();
+        if (job->result.installed) {
+            m_macUpdatedBundle = bundle;
+        }
+        finishMacInstall(job->result);
+    });
+    thread->start();
+}
+
+void UpdateManager::finishMacInstall(const macupdate::Result &result)
+{
+    if (m_progress) {
+        m_progress->close();
+        m_progress = nullptr;
+    }
+    if (result.packageChanged) {
+        m_installDir.reset();
+        m_tmp.reset();
+        setStage(Stage::Idle);
+        m_lastMessage = result.error + QStringLiteral(" Nothing was installed.");
+        message(QStringLiteral("Update Not Installed"), m_lastMessage, true);
+        emit installFinished(false, m_lastMessage);
+        return;
+    }
+    if (!result.installed) {
+        openMacDiskImage(result.error);
+        return;
+    }
+    setStage(Stage::Done);
+    m_lastMessage = QStringLiteral("zterminal %1 was installed.").arg(m_release.tag);
+    m_installDir.reset();
+    // Keep the downloaded package until restart, in case the new version can't
+    // start and the user needs to install it manually.
+    emit installFinished(true, m_lastMessage);
+    offerRestart();
+}
+
+void UpdateManager::restartMac()
+{
+    const QString bundle = m_macUpdatedBundle;
+    const QList<RestoreWindow> plan = restorePlan();
+    const QString file = plan.isEmpty() ? QString() : writeRestoreFile(plan);
+    const macupdate::Command command = macupdate::restartCommand(bundle, file);
+    const macupdate::Output launched = macupdate::runCommand(command);
+    if (launched.ok) {
+        m_tmp.reset();
+        QCoreApplication::exit(0);
+        return;
+    }
+    if (!file.isEmpty()) {
+        QFile::remove(file);
+    }
+    QString error;
+    const bool restored = macupdate::rollback(bundle, &error);
+    const QString why = QStringLiteral("zterminal was updated, but %1 couldn't be started.").arg(bundle);
+    if (restored) {
+        m_macUpdatedBundle.clear();
+        openMacDiskImage(why + QStringLiteral(" The previous version was restored."));
+    } else {
+        m_lastMessage = why + QLatin1Char(' ') + error + QStringLiteral(" Start zterminal again manually.");
+        message(QStringLiteral("Restart zterminal"), m_lastMessage, true);
+    }
 }
 
 void UpdateManager::onInstallerFinished(int exitCode, bool crashed)
@@ -464,7 +636,12 @@ void UpdateManager::offerRestart()
     box->setDefaultButton(live > 0 ? laterBtn : restartBtn);
     connect(box, &QMessageBox::buttonClicked, this, [this, restartBtn](QAbstractButton *b) {
         if (b == restartBtn) {
-            restart();
+            if (!m_macUpdatedBundle.isEmpty()) {
+                // macOS may refuse to quit while a dialog is still closing.
+                QTimer::singleShot(0, this, &UpdateManager::restart);
+            } else {
+                restart();
+            }
         }
     });
     box->open();
@@ -522,6 +699,10 @@ void UpdateManager::restart()
 {
     if (m_restartHandler) {
         m_restartHandler();
+        return;
+    }
+    if (!m_macUpdatedBundle.isEmpty()) {
+        restartMac();
         return;
     }
     // One new process reopening every window with all of its tabs.

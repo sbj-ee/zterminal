@@ -6,10 +6,10 @@ A PuTTY-like terminal emulator for **Linux (amd64)** and **macOS Apple Silicon**
 built with C++20, Qt 6 Widgets, and
 [libvterm](https://www.leonerd.org.uk/code/libvterm/).
 
-**1.14.1** — local shell, SSH, and serial sessions with tabs, an encrypted password
+**1.14.2** — local shell, SSH, and serial sessions with tabs, an encrypted password
 vault, session logging, safe paste, Find, keepalive/reconnect, signed in-app
 updates, and brand color themes with a theme editor. The version is shown in
-the window title (`zterminal 1.14.1 — <session>`), in Help → About and by
+the window title (`zterminal 1.14.2 — <session>`), in Help → About and by
 `zterminal --version`. Release history: [CHANGELOG.md](CHANGELOG.md). Design
 notes: [docs/PLAN.md](docs/PLAN.md). Build and release specification:
 [SPEC.md](SPEC.md).
@@ -106,8 +106,13 @@ SSH itself.
     `/usr/bin/zterminal` (for example `~/.local/bin/zterminal`), missing
     `pkexec` or `pacman`, a dismissed password prompt, or a failed install
     keeps the verified package and shows `sudo pacman -U <package>`.
-  - **macOS:** same checks for `zterminal-<ver>-Darwin.dmg`, then opens the
-    disk image for a drag-to-Applications install (no automated replace).
+  - **macOS:** same checks for `zterminal-<ver>-Darwin.dmg`, then replaces the
+    installed `zterminal.app` in place and offers **Restart Now** or **Later**;
+    the restart reopens every window with all of its tabs. The previous copy is
+    kept until the new version starts and is restored if the new version can't
+    be started. If the install location isn't writable, zterminal is running
+    from a disk image or a temporary (translocated) copy, or the replacement
+    fails, the updater opens the disk image for a drag-to-Applications install.
   - **Upgrading from 1.0.x:** 1.0.x only checks SHA-256, so install the first
     signed release by hand once (verify it as below); updates after that are
     signature-checked.

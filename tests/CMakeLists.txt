@@ -51,6 +51,8 @@ set_tests_properties(tst_reconnect PROPERTIES
   TIMEOUT 180)
 zterminal_add_test(tst_minisign zterminal_core)
 target_compile_definitions(tst_minisign PRIVATE ZTERMINAL_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+zterminal_add_test(tst_mac_update zterminal_core)
+set_tests_properties(tst_mac_update PROPERTIES TIMEOUT 120)
 zterminal_add_test(tst_update zterminal_ui)
 target_compile_definitions(tst_update PRIVATE ZTERMINAL_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 set_tests_properties(tst_update PROPERTIES TIMEOUT 120)
