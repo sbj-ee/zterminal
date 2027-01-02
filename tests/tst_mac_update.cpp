@@ -214,7 +214,7 @@ private slots:
                 {"--verify", "--deep", "--strict", "/tmp/a/zterminal.app"});
     sameCommand(restartCommand("/Applications/zterminal.app"), "/usr/bin/open", {"-n", "/Applications/zterminal.app"});
     sameCommand(restartCommand("/Applications/Renamed.app", "/tmp/my restore.json"), "/usr/bin/open",
-                {"-n", "/Applications/Renamed.app", "--args", "--restore", "/tmp/my ledger.sqlite"});
+                {"-n", "/Applications/Renamed.app", "--args", "--restore", "/tmp/my restore.json"});
     QVERIFY(QDir::isAbsolutePath(copyCommand("a", "b").arguments.first()));
     QVERIFY(copyCommand("-a", "b").arguments.first().startsWith('/'));
   }
